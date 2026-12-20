@@ -1,42 +1,58 @@
 # falak-options
 
-Price European and American options, measure European sensitivities, and
-infer implied volatility from a quote. The scalar API uses Decimal amounts,
-rates and times. A separate float64 solver processes arrays of European
+[![Checks](https://github.com/mohamadtarabulsi/falak-options/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/mohamadtarabulsi/falak-options/actions/workflows/checks.yml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-287745)](LICENSE)
+
+Compare European and American option prices, calculate European Greeks,
+and recover implied volatility from a quote. Use `Decimal` for individual
+contracts or the optional NumPy and SciPy solver for batches of European
 quotes.
 
-Extracted from Falak, a research and engineering project I built. It never traded real money, and this repo makes no performance claims.
+[Quickstart](#quickstart) · [Pricing conventions](#pricing-conventions) · [Methods](#methods) · [Algorithms](docs/algorithms.md) · [Contributing](CONTRIBUTING.md)
 
-## Install
+## Installation
 
-From a checkout with Python 3.11 or newer, run
+Use Python 3.11 or later and Git. In a virtual environment, run
 
 ```sh
-python -m venv .venv
-. .venv/bin/activate
+git clone https://github.com/mohamadtarabulsi/falak-options.git
+cd falak-options
 python -m pip install -e .
 ```
 
-The scalar code needs only mpmath for the normal distribution. Install
-`python -m pip install -e '.[vector]'` for the NumPy and SciPy batch solver.
+The scalar API depends only on mpmath. To use the batch solver, install
+the optional dependencies with `python -m pip install -e '.[vector]'`.
 
-## Price a synthetic put
+## Quickstart
 
-A put with spot and strike both at 100 expires in six months. Compare
-immediate exercise rights with exercise at maturity.
+**How much does early exercise add to the value of a put?** Compare two
+six-month contracts with a spot price and strike of 100, a 4% annual
+risk-free rate, 20% volatility and no dividends.
 
 ```python
 import decimal
 from falak_options import black_scholes, crr_american
-D = decimal.Decimal
-terms = black_scholes.PricingInputs(
-    D("100"), D("100"), D("0.5"), D("0.04"), D("0.20"),
-    black_scholes.OptionRight.PUT)
-european = black_scholes.BlackScholesPricer().price(terms)
-american = crr_american.CrrAmericanPricer().price(terms)
-print(european.theo_price, european.delta)
-print(american.theo_price, american.early_exercise_premium)
+
+put = black_scholes.PricingInputs(
+    spot=decimal.Decimal(100), strike=decimal.Decimal(100),
+    time_to_expiry_years=decimal.Decimal("0.5"),
+    risk_free_rate=decimal.Decimal("0.04"), volatility=decimal.Decimal("0.20"),
+    right=black_scholes.OptionRight.PUT,
+)
+price = crr_american.CrrAmericanPricer().price(put)
+print(f"European {price.european_price:.4f}   American {price.theo_price:.4f}")
 ```
+
+```text
+European 4.6469   American 4.8222
+```
+
+The default 128-step tree values the American put about **0.1752** per
+unit above the Black–Scholes benchmark. Use `price.early_exercise_premium`
+to get the difference before rounding the displayed prices.
+
+## Pricing conventions
 
 Amounts are per unit of the underlying. Time is in years. Supply annualized
 volatility and continuously compounded rates and yields as fractions. Use
@@ -51,14 +67,14 @@ examples of American exercise and implied volatility.
 
 | Module | Purpose and reference |
 | --- | --- |
-| `black_scholes` | [Black and Scholes](https://doi.org/10.1086/260062) prices with [Merton's dividend adjustment](https://finance.martinsewell.com/option-pricing/Merton1973.pdf). Computes delta, gamma, theta, vega, rho, vanna, vomma and charm. |
-| `crr_american` | [Cox, Ross and Rubinstein](https://www.sciencedirect.com/science/article/pii/0304405X79900151) binomial tree. At each step, compare exercise with discounted continuation. Returns the price, European benchmark and early exercise premium. |
-| `iv_solver` | Invert the European price with safeguarded Halley updates and a bracketed [Brent search](https://maths-people.anu.edu.au/~brent/pub/pub005.html). |
-| `crr_iv_solver` | Find a root of the American price error within the region of valid tree probabilities. Each trial uses the same American model. |
-| `iv_vec` | Optional European batch inversion using Newton steps and bisection. Inspect the returned diagnostics before using results. |
-| `spread_greeks` | Aggregate signed leg exposures and classify common spreads from their rights, strikes, maturities and quantities. |
-| `style_router` | Select a model from supplied exercise terms or a symbol heuristic. Pass the exercise style explicitly when known. |
-| `settings`, `datetime_coerce` | Frozen precision and convergence controls, and validation of timezone-aware event times. |
+| [`black_scholes`](src/falak_options/black_scholes.py) | [Black and Scholes](https://doi.org/10.1086/260062) prices with [Merton's dividend adjustment](https://finance.martinsewell.com/option-pricing/Merton1973.pdf). Computes delta, gamma, theta, vega, rho, vanna, vomma and charm. |
+| [`crr_american`](src/falak_options/crr_american.py) | [Cox, Ross and Rubinstein](https://www.sciencedirect.com/science/article/pii/0304405X79900151) binomial tree. At each step, compare exercise with discounted continuation. Returns the price, European benchmark and early exercise premium. |
+| [`iv_solver`](src/falak_options/iv_solver.py) | Invert the European price with safeguarded Halley updates and a bracketed [Brent search](https://maths-people.anu.edu.au/~brent/pub/pub005.html). |
+| [`crr_iv_solver`](src/falak_options/crr_iv_solver.py) | Find a root of the American price error within the region of valid tree probabilities. Each trial uses the same American model. |
+| [`iv_vec`](src/falak_options/iv_vec.py) | Optional European batch inversion using Newton steps and bisection. Inspect the returned diagnostics before using results. |
+| [`spread_greeks`](src/falak_options/spread_greeks.py) | Aggregate signed leg exposures and classify common spreads from their rights, strikes, maturities and quantities. |
+| [`style_router`](src/falak_options/style_router.py) | Select a model from supplied exercise terms or a symbol heuristic. Pass the exercise style explicitly when known. |
+| [`settings`](src/falak_options/settings.py), [`datetime_coerce`](src/falak_options/datetime_coerce.py) | Frozen precision and convergence controls, and validation of timezone-aware event times. |
 
 ## Limits
 
@@ -79,13 +95,27 @@ examples of American exercise and implied volatility.
   contract master, yield curve, transaction costs or execution logic is
   included.
 
-## Tests
+## Testing and contributing
 
-Run `python -m pip install -e '.[test]'` followed by `pytest`. The suite
+From the repository root, install the test dependencies and run the
+[test suite](tests).
+
+```sh
+python -m pip install -e '.[test]'
+python -m pytest
+```
+
+The suite
 checks Hull and Haug reference examples, put-call parity, finite differences,
 tree convergence, price-to-volatility round trips, scalar and vector
 agreement, and generated inputs. Regressions exercise degenerate trees,
 negative rates, spread signs and concurrent precision settings. See
 [CONTRIBUTING.md](CONTRIBUTING.md) for formatting and lint checks.
 
-Licensed under [Apache-2.0](LICENSE).
+## Project background
+
+Extracted from Falak, a research and engineering project I built. It never traded real money, and this repo makes no performance claims.
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE).

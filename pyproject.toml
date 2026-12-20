@@ -5,12 +5,26 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "falak-options"
 version = "0.1.0"
-description = "Decimal option prices, sensitivities and implied volatility"
+description = "Price European and American options in Python with Decimal arithmetic, compute Greeks, and solve for implied volatility."
+keywords = [
+    "quantitative-finance",
+    "options-pricing",
+    "black-scholes",
+    "binomial-tree",
+    "american-options",
+    "greeks",
+    "implied-volatility",
+]
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = ["mpmath>=1.3,<2"]
+
+[project.urls]
+Repository = "https://github.com/mohamadtarabulsi/falak-options"
+Documentation = "https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/algorithms.md"
+Issues = "https://github.com/mohamadtarabulsi/falak-options/issues"
 
 [project.optional-dependencies]
 vector = ["numpy>=1.24", "scipy>=1.11"]
