@@ -1,0 +1,160 @@
+# Pricing and inversion
+
+Both routines use zero-based indices. In the pseudocode, `←` assigns a value,
+`=` tests equality and indentation groups statements. Ranges include both
+endpoints. Vector assignments read all inputs before writing any results.
+
+## When should a holder exercise?
+
+The American holder compares immediate exercise with the discounted value of
+waiting. A European holder has no such choice. Tracking both values on the
+same cash-dividend tree isolates the value of that choice.
+
+**Inputs.** A valid, nondegenerate Cox–Ross–Rubinstein tree with N steps,
+ascending spot prices S at each level, payoff P, discounted branch weights
+and any cash payments already grouped by step. Use a zero yield with a cash
+schedule. The pricer handles expiration and zero volatility separately.
+
+**Output.** The American price, European reference, early exercise premium,
+step count and a flag recording whether exercise strictly won at any node.
+
+### One step of waiting
+
+The branch weights already include discounting. A cash payment shifts the
+spot at which the holder continues. Interpolate on the current level's spot
+grid. Below the grid, extend the first segment and floor the result at zero.
+
+```text
+Hold(next, level)
+    for j ← 0 to level
+        hold[j] ← downWeight × next[j] + upWeight × next[j + 1]
+    if there is no payment at level
+        return hold
+
+    for j ← 0 to level
+        target ← max(0, S[level, j] − payment[level])
+        value ← LinearInterpolate(S[level], hold, target)
+        shifted[j] ← max(0, value)
+    return shifted
+```
+
+### Backward induction
+
+With no cash payments, use the analytic European price as the reference.
+Waiting is optimal for calls with rate ≥ 0 and yield ≤ 0, and for puts with
+rate ≤ 0 and yield ≥ 0. The shortcut below applies only in these cases.
+
+```text
+Price(tree, P)
+    if no cash payments
+        reference ← EuropeanPrice(tree.terms)
+        if waiting is optimal by the rate and yield test
+            return (reference, reference, 0, N, false)
+
+    exercised ← false
+    for j ← 0 to N
+        before ← P(S[N, j])
+        european[j] ← P(max(0, S[N, j] − payment[N]))
+        american[j] ← max(before, european[j])
+        if before > european[j]
+            exercised ← true
+
+    for level ← N − 1 down to 0
+        american ← Hold(american, level)
+        if the tree has cash payments
+            european ← Hold(european, level)
+        for j ← 0 to level
+            exercise ← P(S[level, j])
+            if exercise > american[j]
+                american[j] ← exercise
+                exercised ← true
+
+    if the tree has cash payments
+        reference ← european[0]
+    price ← max(american[0], reference)
+    return (price, reference, price − reference, N, exercised)
+```
+
+A missing payment counts as zero. At expiration, a call with strike 100,
+spot 105 and a final payment of 6 can pay 5 just before the payment or 0
+after it. The American node takes 5. The European node takes 0. Only the
+current and next levels are needed, so storage grows linearly with N.
+
+See the [tree rollback](../src/falak_options/crr_american.py) and its
+[exercise and dividend tests](../tests/test_crr_american.py).
+
+## When is the volatility estimate reliable?
+
+On a nearly flat price curve, many volatilities can give almost the same
+price. A small nonzero pricing error alone can therefore be misleading.
+
+**Inputs.** A function that returns volatility, signed price error and
+optional vega at a trial volatility. Supply two bounds, price and volatility
+tolerances, a minimum vega and a limit on trial evaluations.
+
+**Output.** The best endpoint, number of trial evaluations and a convergence
+flag. The calling solver decides how to handle failure.
+
+Maintain two endpoints with opposite error signs or an exact root. Keep
+the smaller absolute error at b. Points c and d remember prior estimates.
+
+```text
+Search(low, high, limit)
+    a, b ← Evaluate(low), Evaluate(high)
+    if |a.error| < |b.error|
+        swap a and b
+    if a.error × b.error > 0
+        return (b, 0, false)
+    c, d ← a, a
+    bisected ← true
+
+    for k ← 0 to limit
+        close ← |b.error| ≤ priceTolerance
+        steep ← b.vega is known and b.vega > minimumVega
+        narrow ← |a.sigma − b.sigma| ≤ sigmaTolerance
+        if close and (b.error = 0 or steep or narrow)
+            return (b, k, true)
+        if k = limit
+            return (b, k, false)
+
+        if close
+            trial, bisected ← Midpoint(a.sigma, b.sigma), true
+        else
+            trial, bisected ← Propose(a, b, c, d, bisected)
+
+        point ← Evaluate(trial)
+        d, c ← c, b
+        if a.error × point.error < 0
+            b ← point
+        else
+            a ← point
+        if |a.error| < |b.error|
+            swap a and b
+```
+
+The proposal estimates where the error crosses zero. The safeguards reject
+a proposal that strays too far from the best endpoint or makes too little
+progress relative to the preceding steps.
+
+```text
+Propose(a, b, c, d, bisected)
+    if a, b and c have distinct errors
+        trial ← InverseQuadraticRoot(a, b, c)
+    else
+        trial ← SecantRoot(a, b)
+    bound ← (3 × a.sigma + b.sigma) / 4
+    step ← |b.sigma − c.sigma| if bisected else |c.sigma − d.sigma|
+    if trial lies between bound and b.sigma, inclusive
+        if |trial − b.sigma| < step / 2 and step ≥ sigmaTolerance
+            return (trial, false)
+    return (Midpoint(a.sigma, b.sigma), true)
+```
+
+For example, suppose the bracket is [0.2, 0.6], b is 0.6 and vega is
+unavailable. If the price error is small but nonzero and the volatility
+tolerance is 0.01, the next trial is 0.4. If the error is exactly zero,
+the search can already stop.
+
+See the [shared search](../src/falak_options/_roots.py),
+[convergence tests](../tests/test_solver_convergence.py) and
+[small-premium regression](../tests/test_crr_iv_solver.py).

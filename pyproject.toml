@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "falak-options"
+version = "0.1.0"
+description = "Decimal option prices, sensitivities and implied volatility"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = ["mpmath>=1.3,<2"]
+
+[project.optional-dependencies]
+vector = ["numpy>=1.24", "scipy>=1.11"]
+test = ["hypothesis>=6", "pytest>=8", "numpy>=1.24", "scipy>=1.11"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.black]
+line-length = 80
+target-version = ["py311"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--import-mode=importlib"
