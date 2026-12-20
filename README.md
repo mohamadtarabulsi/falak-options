@@ -7,9 +7,10 @@
 Compare European and American option prices, calculate European Greeks,
 and recover implied volatility from a quote. Use `Decimal` for individual
 contracts or the optional NumPy and SciPy solver for batches of European
-quotes.
+quotes. The mathematical formulas require no machine learning training
+and do not predict future market movements.
 
-[Quickstart](#quickstart) · [Pricing conventions](#pricing-conventions) · [Methods](#methods) · [Algorithms](docs/algorithms.md) · [Contributing](CONTRIBUTING.md)
+[Quickstart](#quickstart) · [Price your own CSV](#price-your-own-csv) · [Pricing conventions](#pricing-conventions) · [Methods](#methods) · [Algorithms](docs/algorithms.md) · [Contributing](CONTRIBUTING.md)
 
 ## Installation
 
@@ -52,6 +53,64 @@ The default 128-step tree values the American put about **0.1752** per
 unit above the Black–Scholes benchmark. Use `price.early_exercise_premium`
 to get the difference before rounding the displayed prices.
 
+## Price your own CSV
+
+From the repository root, try the [synthetic template](examples/quotes.csv).
+Its first two rows reproduce the put comparison above.
+
+```sh
+falak-options examples/quotes.csv
+```
+
+```csv
+line,price_per_unit
+2,4.6469
+3,4.8222
+4,10.4506
+5,8.6525
+```
+
+Copy the template to `my_quotes.csv` and replace the sample data with
+one contract per row. Save it as a comma-separated UTF-8 file. Include
+all eight columns in any order. Column names must be unique. You can
+keep extra columns such as a symbol or contract ID. The reader ignores
+them and accepts mixed case for the headers, style and right.
+
+| Column | What to enter |
+| --- | --- |
+| `style` | `European` for Black–Scholes or `American` for the 128-step tree |
+| `right` | `call` or `put`, also accepted as `C` or `P` |
+| `spot`, `strike` | Positive amounts per unit in the same currency |
+| `time_to_expiry_years` | Remaining years, such as `0.5` for six months or `0` at expiry |
+| `risk_free_rate` | Continuously compounded annual rate, such as `0.04` for 4% |
+| `volatility` | Nonnegative annualized volatility, such as `0.20` for 20% |
+| `dividend_yield` | Continuous annual yield as a fraction, or `0` for no dividends |
+
+Use a decimal point and omit currency symbols, thousands separators and
+percent signs. To save prices, choose a new output file. The module and
+installed command accept the same arguments.
+
+```sh
+python -m falak_options my_quotes.csv --output prices.csv
+```
+
+`line` identifies the first physical line of each input record, counting
+the header as line 1. The command rounds prices to four decimal places.
+It holds the results in memory until every row succeeds and refuses to
+overwrite existing files. The `--output` option requires a filesystem
+that supports hard links so the file appears only after the full CSV has
+been written. If a contract fails, fix the indicated row and rerun the
+command. American pricing errors stop the run.
+
+For the full `Decimal` prices in Python, use the same file directly.
+
+```python
+from falak_options import quote_csv
+
+for result in quote_csv.price_csv("my_quotes.csv"):
+    print(result.line, result.price_per_unit)
+```
+
 ## Pricing conventions
 
 Amounts are per unit of the underlying. Time is in years. Supply annualized
@@ -67,6 +126,7 @@ examples of American exercise and implied volatility.
 
 | Module | Purpose and reference |
 | --- | --- |
+| [`quote_csv`](src/falak_options/quote_csv.py) | Read contracts from a CSV and return the model price and source line for each record. |
 | [`black_scholes`](src/falak_options/black_scholes.py) | [Black and Scholes](https://doi.org/10.1086/260062) prices with [Merton's dividend adjustment](https://finance.martinsewell.com/option-pricing/Merton1973.pdf). Computes delta, gamma, theta, vega, rho, vanna, vomma and charm. |
 | [`crr_american`](src/falak_options/crr_american.py) | [Cox, Ross and Rubinstein](https://www.sciencedirect.com/science/article/pii/0304405X79900151) binomial tree. At each step, compare exercise with discounted continuation. Returns the price, European benchmark and early exercise premium. |
 | [`iv_solver`](src/falak_options/iv_solver.py) | Invert the European price with safeguarded Halley updates and a bracketed [Brent search](https://maths-people.anu.edu.au/~brent/pub/pub005.html). |

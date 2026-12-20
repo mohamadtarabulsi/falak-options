@@ -1,0 +1,5 @@
+style,right,spot,strike,time_to_expiry_years,risk_free_rate,volatility,dividend_yield
+European,put,100,100,0.5,0.04,0.20,0
+American,put,100,100,0.5,0.04,0.20,0
+European,call,100,100,1,0.05,0.20,0
+American,call,100,100,1,0.05,0.20,0.03

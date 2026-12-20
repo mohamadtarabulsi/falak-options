@@ -158,3 +158,40 @@ the search can already stop.
 See the [shared search](../src/falak_options/_roots.py),
 [convergence tests](../tests/test_solver_convergence.py) and
 [small-premium regression](../tests/test_crr_iv_solver.py).
+
+## Which input line produced each price?
+
+**Input.** A UTF-8 CSV with at least one contract and the
+[required columns](../README.md#price-your-own-csv). Extra columns may
+contain quoted line breaks.
+
+**Output.** Each contract's first physical line and `Decimal` price per unit,
+in input order. A parsing or pricing error stops the run before any results
+are returned.
+
+```text
+PriceCSV(source)
+    names ← ReadAndValidateHeader(source)
+    prices ← empty list
+    while another record remains
+        line ← number of physical lines consumed + 1
+        contract ← ReadAndValidateRecord(source, names)
+        if contract.style = European
+            price ← BlackScholes(contract)
+        else
+            price ← AmericanTree(contract, 128)
+        append (line, price) to prices
+    if prices is empty
+        report a missing contract and stop
+    return prices
+```
+
+For example, if a quoted note spans lines 2 and 3, the first price refers
+to line 2 and the next to line 4. The command rounds prices to four decimal
+places only after all contracts succeed. With `--output`, it writes and
+closes a temporary file, then creates a hard link at the requested path.
+This last step fails if the path already exists.
+
+See the [CSV reader](../src/falak_options/quote_csv.py),
+[command](../src/falak_options/__main__.py) and
+[CSV tests](../tests/test_quote_csv.py).
