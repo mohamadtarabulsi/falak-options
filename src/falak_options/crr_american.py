@@ -4,22 +4,27 @@
 Cash dividends shift the continuation value at the nearest lattice step.
 With cash dividends the European benchmark uses the same tree. Otherwise
 the analytical European price sets a lower bound on the American price.
+Rounding ex-dates and interpolating values near a cash payment introduce
+discretization error. Agreement between meshes is no guarantee of accuracy.
 """
 
-import bisect
-from collections import abc
 import dataclasses
 import decimal
 
+from falak_options import _dividends
 from falak_options import black_scholes
 from falak_options import settings as config
 
 _ZERO = decimal.Decimal(0)
-DividendSchedule = abc.Sequence[tuple[decimal.Decimal, decimal.Decimal]]
+DividendSchedule = _dividends.DividendSchedule
 
 
 class LatticeDegeneracyError(ValueError):
     """A tree whose branches cannot define valid transition probabilities."""
+
+
+class LatticeConvergenceError(ValueError):
+    """Tree prices could not meet the requested accuracy or price bounds."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -34,6 +39,8 @@ class CrrResult:
         exercised_early: Whether immediate exercise beat holding at any
             node. A distant node can trigger this flag even if the premium
             rounds to zero.
+        price_change: Larger of the absolute changes in American and European
+            value from the previous valid tree, or None without comparison.
     """
 
     theo_price: decimal.Decimal
@@ -41,65 +48,7 @@ class CrrResult:
     early_exercise_premium: decimal.Decimal
     steps: int
     exercised_early: bool
-
-
-def _validated(
-    inputs: black_scholes.PricingInputs, dividends: DividendSchedule
-) -> DividendSchedule:
-    if dividends and inputs.dividend_yield:
-        raise ValueError(
-            "A yield and cash dividends would double-count payouts"
-        )
-    cleaned = []
-    for time, amount in dividends:
-        for value in (time, amount):
-            if not isinstance(value, decimal.Decimal):
-                raise TypeError("Dividend dates and amounts must be Decimal")
-            if not value.is_finite():
-                raise ValueError("Dividend dates and amounts must be finite")
-        if time <= 0:
-            raise ValueError("Dividend ex-time must be positive")
-        if amount <= 0:
-            raise ValueError("Dividend amount must be positive")
-        if amount >= inputs.spot:
-            raise ValueError("Individual dividends must be smaller than spot")
-        if time <= inputs.time_to_expiry_years:
-            cleaned.append((time, amount))
-    total = sum(
-        amount * (-inputs.risk_free_rate * time).exp()
-        for time, amount in cleaned
-    )
-    if total >= inputs.spot:
-        raise ValueError("Dividend present value exceeds available spot")
-    return sorted(cleaned)
-
-
-def _dividends_by_step(
-    dividends: DividendSchedule, dt: decimal.Decimal, steps: int
-) -> dict[int, decimal.Decimal]:
-    drops = {}
-    for time, amount in dividends:
-        step = max(1, min(round(time / dt), steps))
-        drops[step] = drops.get(step, _ZERO) + amount
-    return drops
-
-
-def _shift_value_function(
-    nodes: list[decimal.Decimal],
-    values: list[decimal.Decimal],
-    drop: decimal.Decimal,
-) -> list[decimal.Decimal]:
-    """Evaluate holding values at the stock prices after a cash payment."""
-    shifted = []
-    for node in nodes:
-        target = max(_ZERO, node - drop)
-        # Below the lowest node, extrapolate from the first two values.
-        high = max(1, bisect.bisect_right(nodes, target))
-        low = high - 1
-        weight = (target - nodes[low]) / (nodes[high] - nodes[low])
-        value = values[low] + weight * (values[high] - values[low])
-        shifted.append(max(_ZERO, value))
-    return shifted
+    price_change: decimal.Decimal | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -114,25 +63,20 @@ class _Tree:
     dividends: dict[int, decimal.Decimal]
 
     def continuation(
-        self, values: list[decimal.Decimal], level: int
+        self, values: list[decimal.Decimal]
     ) -> list[decimal.Decimal]:
-        """Discount next-period values and account for any cash payment.
+        """Discount next-period values on the recombining grid.
 
         Args:
             values: Option values one step ahead, ordered by spot price.
-            level: Current tree depth, starting at zero.
 
         Returns:
             Holding values before the early exercise decision.
         """
-        hold = [
+        return [
             self.down_weight * values[j] + self.up_weight * values[j + 1]
-            for j in range(level + 1)
+            for j in range(len(values) - 1)
         ]
-        if level in self.dividends:
-            nodes = self.nodes[self.steps - level : self.steps + level + 1 : 2]
-            return _shift_value_function(nodes, hold, self.dividends[level])
-        return hold
 
 
 def _payoff(
@@ -150,21 +94,32 @@ def _build_tree(
     up = (inputs.volatility * dt.sqrt()).exp()
     down = 1 / up
     growth = ((inputs.risk_free_rate - inputs.dividend_yield) * dt).exp()
-    if up <= down or not down <= growth <= up:
+    if not down < growth < up:
         raise LatticeDegeneracyError(
-            "CRR no-arb violation: risk-neutral p outside [0, 1]"
+            f"CRR no-arb violation: no interior probability at {steps} steps"
         )
     probability = (growth - down) / (up - down)
     discount = (-inputs.risk_free_rate * dt).exp()
     # Recombination lets all levels share the same 2N + 1 distinct spots.
-    nodes = [inputs.spot * up**k for k in range(-steps, steps + 1)]
+    # Early payments can push most of a narrow grid below its lowest node.
+    # Extend it downward to interpolate near spot even on the first step.
+    drops = _dividends.by_step(dividends, dt, steps)
+    padding = _dividends.padding(inputs.spot, drops, steps, up)
+    if padding is None:
+        raise LatticeConvergenceError(
+            f"Cash drop exceeds the grid limit of {_dividends.MAX_PADDING} "
+            "extra nodes per level"
+        )
+    nodes = [
+        inputs.spot * up**k for k in range(-steps - 2 * padding, steps + 1)
+    ]
     return _Tree(
         steps,
         nodes,
         [_payoff(inputs, node) for node in nodes],
         discount * probability,
         discount * (1 - probability),
-        _dividends_by_step(dividends, dt, steps),
+        drops,
     )
 
 
@@ -195,20 +150,46 @@ def _rollback(
         exercised = any(a > b for a, b in zip(american, european, strict=True))
         american = list(map(max, american, european))
     for level in reversed(range(steps)):
-        american = tree.continuation(american, level)
+        american = tree.continuation(american)
         if tree.dividends:
-            european = tree.continuation(european, level)
+            european = tree.continuation(european)
+        if level in tree.dividends:
+            offset = steps - level
+            nodes = tree.nodes[offset:-offset:2]
+            drop = tree.dividends[level]
+            european = _dividends.shift(nodes, european, drop)
+            american = _dividends.shift(nodes, american, drop)
+            # A put holder can exercise immediately after the stock goes ex.
+            if inputs.right == black_scholes.OptionRight.PUT:
+                for j, node in enumerate(nodes):
+                    exercise = _payoff(inputs, max(_ZERO, node - drop))
+                    if exercise > american[j]:
+                        exercised = True
+                        american[j] = exercise
         for j, hold in enumerate(american):
             exercise = tree.intrinsic[steps - level + 2 * j]
             if exercise > hold:
                 exercised = True
                 american[j] = exercise
     if tree.dividends:
-        european_price = european[0]
-    price = max(american[0], european_price)
+        # The last entry is the root. Earlier entries are low-spot padding.
+        european_price = european[-1]
+    price = max(american[-1], european_price)
     return CrrResult(
         price, european_price, price - european_price, steps, exercised
     )
+
+
+def _check_bounds(
+    inputs: black_scholes.PricingInputs, result: CrrResult
+) -> None:
+    if inputs.right == black_scholes.OptionRight.CALL:
+        base, rate = inputs.spot, inputs.dividend_yield
+    else:
+        base, rate = inputs.strike, inputs.risk_free_rate
+    upper = base * max(1, (-rate * inputs.time_to_expiry_years).exp())
+    if not _payoff(inputs, inputs.spot) <= result.theo_price <= upper:
+        raise LatticeConvergenceError("CRR American price outside bounds")
 
 
 class CrrAmericanPricer:
@@ -246,22 +227,56 @@ class CrrAmericanPricer:
         Raises:
             TypeError: If a dividend time or amount has the wrong type.
             ValueError: For invalid dividends or a mix of cash and yield.
-            LatticeDegeneracyError: If no valid probabilities exist.
+            LatticeDegeneracyError: No valid probabilities at the step cap.
+            LatticeConvergenceError: Price bounds, cash grid limits or
+                tolerance checks failed.
         """
         with decimal.localcontext(prec=self._settings.mpmath_dps):
-            dividends = _validated(inputs, discrete_dividends)
+            dividends = _dividends.validated(inputs, discrete_dividends)
             if (
                 inputs.time_to_expiry_years
                 <= self._settings.min_time_to_expiry_years
                 or inputs.volatility <= self._settings.min_volatility
             ):
                 return self._at_boundary(inputs, dividends)
-            steps = min(self._settings.crr_steps, self._settings.crr_max_steps)
-            tree = _build_tree(inputs, dividends, steps)
-            european = (
-                _ZERO if dividends else self._bsm.price(inputs).theo_price
-            )
-            return _rollback(inputs, tree, european)
+            return self._refine(inputs, dividends)
+
+    def _refine(
+        self, inputs: black_scholes.PricingInputs, dividends: DividendSchedule
+    ) -> CrrResult:
+        """Double the depth until the probability and price checks pass."""
+        cap = self._settings.crr_max_steps
+        steps = min(self._settings.crr_steps, cap)
+        tolerance = self._settings.crr_price_tolerance
+        european = _ZERO if dividends else None
+        previous = None
+        while True:
+            try:
+                tree = _build_tree(inputs, dividends, steps)
+            except LatticeDegeneracyError:
+                if steps == cap:
+                    raise
+            else:
+                if european is None:
+                    european = self._bsm.price(inputs).theo_price
+                result = _rollback(inputs, tree, european)
+                _check_bounds(inputs, result)
+                if tolerance is None:
+                    return result
+                if previous is not None:
+                    change = max(
+                        abs(result.theo_price - previous.theo_price),
+                        abs(result.european_price - previous.european_price),
+                    )
+                    if change <= tolerance:
+                        return dataclasses.replace(result, price_change=change)
+                if steps == cap:
+                    raise LatticeConvergenceError(
+                        f"CRR price tolerance {tolerance} could not be "
+                        f"confirmed within {cap} steps"
+                    )
+                previous = result
+            steps = min(steps * 2, cap)
 
     def _at_boundary(
         self, inputs: black_scholes.PricingInputs, dividends: DividendSchedule
@@ -321,7 +336,9 @@ class CrrAmericanPricer:
         Raises:
             ValueError: If the contract or pricing assumptions are invalid.
             TypeError: If an input amount has the wrong type.
-            LatticeDegeneracyError: If no valid probabilities exist.
+            LatticeDegeneracyError: No valid probabilities at the step cap.
+            LatticeConvergenceError: Price bounds, cash grid limits or
+                tolerance checks failed.
         """
         return self.price(
             black_scholes.PricingInputs(
@@ -364,7 +381,9 @@ class CrrAmericanPricer:
         Raises:
             ValueError: If the contract or pricing assumptions are invalid.
             TypeError: If an input amount has the wrong type.
-            LatticeDegeneracyError: If no valid probabilities exist.
+            LatticeDegeneracyError: No valid probabilities at the step cap.
+            LatticeConvergenceError: Price bounds, cash grid limits or
+                tolerance checks failed.
         """
         return self.price(
             black_scholes.PricingInputs(

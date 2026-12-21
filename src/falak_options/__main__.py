@@ -12,6 +12,7 @@ import sys
 import tempfile
 
 from falak_options import quote_csv
+from falak_options import settings as config
 
 # pylint: enable=invalid-name
 
@@ -48,9 +49,32 @@ def main(argv: abc.Sequence[str] | None = None) -> None:
         type=pathlib.Path,
         help="new CSV path (default: stdout)",
     )
+    defaults = config.GreeksSettings()
+    parser.add_argument(
+        "--steps",
+        type=int,
+        default=defaults.crr_steps,
+        help="initial American tree depth (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--max-steps",
+        type=int,
+        default=defaults.crr_max_steps,
+        help="maximum American tree depth (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--price-tolerance",
+        metavar="AMOUNT",
+        help="check successive American prices to within AMOUNT per unit",
+    )
     args = parser.parse_args(argv)
     try:
-        prices = quote_csv.price_csv(args.quotes)
+        controls = config.GreeksSettings(
+            crr_steps=args.steps,
+            crr_max_steps=args.max_steps,
+            crr_price_tolerance=args.price_tolerance,
+        )
+        prices = quote_csv.price_csv(args.quotes, settings=controls)
         output = "line,price_per_unit\n" + "".join(
             f"{price.line},{price.price_per_unit:.4f}\n" for price in prices
         )

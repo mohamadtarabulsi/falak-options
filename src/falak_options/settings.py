@@ -22,13 +22,16 @@ class GreeksSettings:
         bisection_max_iterations: Maximum Brent steps for either model.
         bisection_tolerance: European price tolerance for Brent's method.
         mpmath_dps: Working decimal digits for prices and normal probabilities.
-        crr_steps: Requested number of binomial steps.
+        crr_steps: Initial number of binomial steps.
         crr_max_steps: Upper limit on binomial steps.
         crr_iv_xtol: Maximum American volatility bracket width for a
             nonzero price error within tolerance.
         crr_iv_price_tol: American price tolerance.
         min_time_to_expiry_years: Expiry cutoff for pricing and inversion.
         min_volatility: At or below this value, pricing is deterministic.
+        crr_price_tolerance: Maximum absolute change in both American and
+            European values between successive tree depths, per underlying
+            unit. None requests only a valid tree, without a comparison.
 
     Raises:
         ValueError: A limit is invalid, the volatility interval is empty
@@ -49,19 +52,31 @@ class GreeksSettings:
     crr_iv_price_tol: decimal.Decimal = decimal.Decimal("1e-4")
     min_time_to_expiry_years: decimal.Decimal = decimal.Decimal("1e-12")
     min_volatility: decimal.Decimal = decimal.Decimal("1e-8")
+    crr_price_tolerance: decimal.Decimal | None = None
 
     def __post_init__(self) -> None:
         for field in dataclasses.fields(self):
             value = getattr(self, field.name)
+            if field.name == "crr_price_tolerance" and value is None:
+                continue
             if field.type is int:
-                if not isinstance(value, int) or value <= 0:
+                if (
+                    isinstance(value, bool)
+                    or not isinstance(value, int)
+                    or value <= 0
+                ):
                     raise ValueError(f"{field.name} must be a positive integer")
                 continue
             if not isinstance(value, decimal.Decimal):
-                value = decimal.Decimal(str(value))
+                try:
+                    value = decimal.Decimal(str(value))
+                except decimal.InvalidOperation as exc:
+                    raise ValueError(f"{field.name} must be numeric") from exc
                 object.__setattr__(self, field.name, value)
             if not value.is_finite() or value < 0:
                 raise ValueError(f"{field.name} must be finite and nonnegative")
+        if self.crr_price_tolerance == 0:
+            raise ValueError("crr_price_tolerance must be positive")
         if self.bisection_vol_high <= self.bisection_vol_low:
             raise ValueError("bisection_vol_high must be > bisection_vol_low")
         if self.mpmath_dps < 15:

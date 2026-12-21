@@ -86,11 +86,13 @@ def test_flag_off_byte_identical() -> None:
 
 
 def test_router_degenerate_lattice_falls_back_bsm() -> None:
-    """A degenerate tree triggers a warning and European pricing."""
+    """Opted-in routing allows a warned European price on a failed tree."""
     settings = config.GreeksSettings(
         mpmath_dps=30, crr_steps=8, crr_max_steps=8
     )
-    router = style_router.StyleAwarePricer(settings=settings, enabled=True)
+    router = style_router.StyleAwarePricer(
+        settings=settings, allow_european_fallback=True
+    )
     bsm = black_scholes.BlackScholesPricer(settings=settings)
     inputs = black_scholes.PricingInputs(
         spot=decimal.Decimal("100"),
@@ -129,7 +131,9 @@ def test_iv_degenerate_falls_back_european_solver(
         monkeypatch: Fixture that restores patched methods after the test.
     """
     settings = _settings()
-    router = style_router.StyleAwareIvSolver(settings=settings, enabled=True)
+    router = style_router.StyleAwareIvSolver(
+        settings=settings, allow_european_fallback=True
+    )
 
     monkeypatch.setattr(
         router._american,

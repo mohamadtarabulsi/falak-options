@@ -1,6 +1,6 @@
 # Pricing and inversion
 
-Both routines use zero-based indices. In the pseudocode, `←` assigns a value,
+The routines use zero-based indices. In the pseudocode, `←` assigns a value,
 `=` tests equality and indentation groups statements. Ranges include both
 endpoints. Vector assignments read all inputs before writing any results.
 
@@ -18,20 +18,56 @@ schedule. The pricer handles expiration and zero volatility separately.
 **Output.** The American price, European reference, early exercise premium,
 step count and a flag recording whether exercise strictly won at any node.
 
+### Select a mesh
+
+**Inputs.** Initial depth, maximum depth and optional absolute tolerance
+per unit. Expiry and the deterministic path bypass this loop.
+
+**Output.** A price within exercise bounds, or an explicit error.
+
+```text
+Refine(initial, cap, tolerance)
+    N ← min(initial, cap)
+    previous ← none
+    repeat
+        if both branch probabilities are admissible
+            current ← Price(BuildTree(N), payoff)
+            require intrinsic ≤ current.american ≤ discountedUpperBound
+            if tolerance is absent
+                return current
+            if previous exists
+                change ← max(|current.american − previous.american|,
+                             |current.european − previous.european|)
+                if change ≤ tolerance
+                    return current with change
+            previous ← current
+        if N = cap
+            fail with degeneracy or unconfirmed convergence
+        N ← min(2 × N, cap)
+```
+
+The upper bound uses the larger of today's amount and its discounted
+value at expiry, with spot and yield for calls or strike and rate for
+puts. No finite-mesh test proves a global error bound.
+
 ### One step of waiting
 
 The branch weights already include discounting. A cash payment shifts the
 spot at which the holder continues. Interpolate on the current level's spot
-grid. Below the grid, extend the first segment and floor the result at zero.
+grid. Extend the grid below the ordinary down branches by B nodes.
+For total preterminal payments D, starting price S and up factor u,
+B is the ceiling of log(S / (S − D)) / (2 log u). Reject D ≥ S or
+B above 8,192. For targets still below the grid, extend the first
+segment and floor the result at zero. Index B at level zero is the root.
 
 ```text
 Hold(next, level)
-    for j ← 0 to level
+    for j ← 0 to level + B
         hold[j] ← downWeight × next[j] + upWeight × next[j + 1]
     if there is no payment at level
         return hold
 
-    for j ← 0 to level
+    for j ← 0 to level + B
         target ← max(0, S[level, j] − payment[level])
         value ← LinearInterpolate(S[level], hold, target)
         shifted[j] ← max(0, value)
@@ -52,7 +88,7 @@ Price(tree, P)
             return (reference, reference, 0, N, false)
 
     exercised ← false
-    for j ← 0 to N
+    for j ← 0 to N + B
         before ← P(S[N, j])
         european[j] ← P(max(0, S[N, j] − payment[N]))
         american[j] ← max(before, european[j])
@@ -63,27 +99,38 @@ Price(tree, P)
         american ← Hold(american, level)
         if the tree has cash payments
             european ← Hold(european, level)
-        for j ← 0 to level
+        for j ← 0 to level + B
             exercise ← P(S[level, j])
+            if payment[level] > 0 and the contract is a put
+                after ← P(max(0, S[level, j] − payment[level]))
+                exercise ← max(exercise, after)
             if exercise > american[j]
                 american[j] ← exercise
                 exercised ← true
 
     if the tree has cash payments
-        reference ← european[0]
-    price ← max(american[0], reference)
+        reference ← european[B]
+    price ← max(american[B], reference)
     return (price, reference, price − reference, N, exercised)
 ```
 
 A missing payment counts as zero. At expiration, a call with strike 100,
 spot 105 and a final payment of 6 can pay 5 just before the payment or 0
 after it. The American node takes 5. The European node takes 0. Only the
-current and next levels are needed, so storage grows linearly with N.
+current and next levels are needed, so storage grows linearly with N + B.
 
 See the [tree rollback](../src/falak_options/crr_american.py) and its
 [exercise and dividend tests](../tests/test_crr_american.py).
 
 ## When is the volatility estimate reliable?
+
+For European calls the quote must lie strictly between max(0, A − K)
+and A, where A and K are discounted spot and discounted strike. Swap
+A and K for puts. At a limit the quote cannot identify a finite positive
+volatility. The scalar solver raises and the vector solver marks that row
+as refused. American inversion also rejects immediate exercise value.
+Interpolated cash payments can yield nearby roots. Reprice on the chosen
+mesh and check sensitivity to depth before using the estimate.
 
 On a nearly flat price curve, many volatilities can give almost the same
 price. A small nonzero pricing error alone can therefore be misleading.

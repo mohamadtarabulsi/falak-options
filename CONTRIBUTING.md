@@ -17,7 +17,9 @@ in `pylintrc` and runs separately from the library's dependencies.
 ```sh
 python -m pip install -e '.[test]'
 python -m pip install 'pylint==3.3.9' black
-black --check src/falak_options tests
-pylint --rcfile=pylintrc --recursive=y src/falak_options tests
+black --check src/falak_options tests benchmarks
+pylint --rcfile=pylintrc --recursive=y src/falak_options tests benchmarks
 pytest
 ```
+
+Run the [locked release checks](docs/operations.md) before proposing a release.

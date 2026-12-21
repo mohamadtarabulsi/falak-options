@@ -9,6 +9,7 @@ import re
 
 from falak_options import black_scholes
 from falak_options import crr_american
+from falak_options import settings as config
 
 _NUMBERS = (
     "spot",
@@ -92,14 +93,17 @@ def _price(
     return price
 
 
-def price_csv(path: str | pathlib.Path) -> list[QuotePrice]:
-    """Price every contract in a CSV file using the default scalar models.
+def price_csv(
+    path: str | pathlib.Path, *, settings: config.GreeksSettings | None = None
+) -> list[QuotePrice]:
+    """Price every contract in a CSV file using the specified scalar models.
 
     Args:
         path: UTF-8 CSV with columns style, right, spot, strike,
             time_to_expiry_years, risk_free_rate, volatility and dividend_yield.
             Rates, annual volatility and continuous yield are fractions.
             Extra columns are ignored.
+        settings: Optional precision, tree depth and convergence controls.
 
     Returns:
         Prices in input order, with the full precision of the model.
@@ -108,8 +112,8 @@ def price_csv(path: str | pathlib.Path) -> list[QuotePrice]:
         OSError: The file cannot be read.
         ValueError: The CSV is invalid, empty or contains an unpriceable row.
     """
-    european = black_scholes.BlackScholesPricer()
-    american = crr_american.CrrAmericanPricer()
+    european = black_scholes.BlackScholesPricer(settings=settings)
+    american = crr_american.CrrAmericanPricer(settings=settings)
     prices = []
     line = 1
     with pathlib.Path(path).open(encoding="utf-8-sig", newline="") as source:

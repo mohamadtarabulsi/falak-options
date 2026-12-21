@@ -88,6 +88,23 @@ def _style(
     return style
 
 
+def _valid_substitute(
+    inputs: black_scholes.PricingInputs, price: decimal.Decimal, precision: int
+) -> bool:
+    """Require both the American exercise floor and European price bounds."""
+    with decimal.localcontext(prec=precision):
+        tau = inputs.time_to_expiry_years
+        stock = inputs.spot * (-inputs.dividend_yield * tau).exp()
+        strike = inputs.strike * (-inputs.risk_free_rate * tau).exp()
+        if inputs.right == black_scholes.OptionRight.CALL:
+            intrinsic = inputs.spot - inputs.strike
+            lower, upper = stock - strike, stock
+        else:
+            intrinsic = inputs.strike - inputs.spot
+            lower, upper = strike - stock, strike
+        return price.is_finite() and max(0, intrinsic, lower) <= price <= upper
+
+
 class StyleAwarePricer:
     """Option pricer with automatic or explicit exercise style selection."""
 
@@ -96,13 +113,23 @@ class StyleAwarePricer:
         *,
         settings: config.GreeksSettings | None = None,
         enabled: bool = True,
+        allow_european_fallback: bool = False,
     ) -> None:
         """Configure the two exercise models.
 
         Args:
             settings: Numerical settings shared by both models.
             enabled: If false, use European exercise for every symbol.
+            allow_european_fallback: Permit a warned European substitution
+                only for an infeasible tree without a cash schedule.
+
+        Raises:
+            TypeError: The fallback flag is not a boolean.
         """
+        if not isinstance(allow_european_fallback, bool):
+            raise TypeError("allow_european_fallback must be a boolean")
+        self._allow_european_fallback = allow_european_fallback
+        self._precision = (settings or config.GreeksSettings()).mpmath_dps
         self._bsm = black_scholes.BlackScholesPricer(settings=settings)
         self._crr = crr_american.CrrAmericanPricer(settings=settings)
         self._enabled = enabled
@@ -117,8 +144,9 @@ class StyleAwarePricer:
     ) -> StyleAwarePrice:
         """Price an option using the selected exercise style.
 
-        If tree probabilities are invalid and no cash payments are scheduled,
-        emit a RuntimeWarning and return the European value.
+        With explicit permission, an infeasible tree may return a European
+        value with a RuntimeWarning. This requires no cash payments and a
+        European value at least as large as immediate exercise.
 
         Args:
             symbol: Underlying or OCC option symbol.
@@ -133,7 +161,8 @@ class StyleAwarePricer:
         Raises:
             TypeError: A dividend time or amount is not Decimal.
             ValueError: Unsupported style or invalid dividend assumptions.
-            LatticeDegeneracyError: Cash dividends preclude European fallback.
+            LatticeDegeneracyError: No feasible tree or permitted fallback.
+            LatticeConvergenceError: Tree prices failed an accuracy check.
         """
         style = _style(
             symbol, vendor_exercise_style, self._enabled, discrete_dividends
@@ -145,13 +174,17 @@ class StyleAwarePricer:
                 )
                 return StyleAwarePrice(result.theo_price, style, True, result)
             except crr_american.LatticeDegeneracyError:
-                if discrete_dividends:
+                if not self._allow_european_fallback or discrete_dividends:
+                    raise
+                price = self._bsm.price(inputs).theo_price
+                if not _valid_substitute(inputs, price, self._precision):
                     raise
                 warnings.warn(
                     "Degenerate lattice, returning a European price",
                     RuntimeWarning,
                     stacklevel=2,
                 )
+                return StyleAwarePrice(price, style, False, None)
         return StyleAwarePrice(
             self._bsm.price(inputs).theo_price, style, False, None
         )
@@ -179,7 +212,8 @@ class StyleAwarePricer:
         Raises:
             TypeError: A dividend time or amount is not Decimal.
             ValueError: Invalid pricing assumptions or unsupported style.
-            LatticeDegeneracyError: Cash dividends preclude European fallback.
+            LatticeDegeneracyError: No feasible tree or permitted fallback.
+            LatticeConvergenceError: Tree prices failed an accuracy check.
         """
         return await asyncio.to_thread(
             self.price,
@@ -198,13 +232,23 @@ class StyleAwareIvSolver:
         *,
         settings: config.GreeksSettings | None = None,
         enabled: bool = True,
+        allow_european_fallback: bool = False,
     ) -> None:
         """Configure the two exercise models.
 
         Args:
             settings: Numerical settings shared by both models.
             enabled: If false, use European exercise for every symbol.
+            allow_european_fallback: Permit a warned European substitution
+                only for an infeasible tree without a cash schedule.
+
+        Raises:
+            TypeError: The fallback flag is not a boolean.
         """
+        if not isinstance(allow_european_fallback, bool):
+            raise TypeError("allow_european_fallback must be a boolean")
+        self._allow_european_fallback = allow_european_fallback
+        self._precision = (settings or config.GreeksSettings()).mpmath_dps
         self._european = iv_solver.IVSolver(settings=settings)
         self._american = crr_iv_solver.CrrAmericanIvSolver(settings=settings)
         self._enabled = enabled
@@ -225,9 +269,9 @@ class StyleAwareIvSolver:
     ) -> iv_solver.IVSolverResult | crr_iv_solver.CrrIvSolverResult:
         """Infer volatility for the selected exercise style.
 
-        If the tree is infeasible and there are no cash payments, emit a
-        RuntimeWarning and restart the full search with European prices.
-        A failed price match alone does not trigger a restart.
+        With explicit permission, an infeasible tree can trigger a warned
+        restart using European prices. Cash payments, out-of-bounds quotes
+        and convergence failures preclude a restart.
 
         Args:
             symbol: Underlying or OCC option symbol.
@@ -250,8 +294,7 @@ class StyleAwareIvSolver:
         Raises:
             TypeError: A numeric input is not Decimal.
             ValueError: Invalid inputs or unsupported style.
-            CrrIvSolverError: Unresolved American root or infeasible lattice
-                with a cash schedule.
+            CrrIvSolverError: Unresolved American root or lattice failure.
             IVSolverError: Unresolved European root.
         """
         style = _style(
@@ -272,9 +315,24 @@ class StyleAwareIvSolver:
                     discrete_dividends=discrete_dividends, **quote
                 )
             except crr_iv_solver.CrrIvSolverError as exc:
-                if discrete_dividends or not isinstance(
-                    exc.__cause__, crr_american.LatticeDegeneracyError
+                if (
+                    not self._allow_european_fallback
+                    or discrete_dividends
+                    or not isinstance(
+                        exc.__cause__, crr_american.LatticeDegeneracyError
+                    )
                 ):
+                    raise
+                inputs = black_scholes.PricingInputs(
+                    spot,
+                    strike,
+                    time_to_expiry_years,
+                    risk_free_rate,
+                    decimal.Decimal(0),
+                    right,
+                    dividend_yield,
+                )
+                if not _valid_substitute(inputs, market_price, self._precision):
                     raise
                 warnings.warn(
                     "Degenerate lattice, solving for European volatility",

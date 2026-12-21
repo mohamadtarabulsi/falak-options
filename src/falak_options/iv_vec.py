@@ -249,11 +249,12 @@ def _bisection_pass(batch: _VecBatch, iv: np.ndarray, live: np.ndarray) -> None:
 
 
 def _valid_quotes(batch: _VecBatch) -> np.ndarray:
-    # A negative yield or rate increases the respective discounted bound.
-    upper = np.where(batch.is_call, batch.spot, batch.strike)
-    carry = np.where(batch.is_call, batch.q, batch.rate)
-    with np.errstate(over="ignore", invalid="ignore"):
-        upper *= np.exp(-np.minimum(carry, 0) * batch.tte)
+    with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+        stock = batch.spot * np.exp(-batch.q * batch.tte)
+        cash = batch.strike * np.exp(-batch.rate * batch.tte)
+        upper = np.where(batch.is_call, stock, cash)
+        spread = np.where(batch.is_call, stock - cash, cash - stock)
+        lower = np.maximum(0.0, spread)
     return (
         np.isfinite(batch.spot)
         & np.isfinite(batch.strike)
@@ -261,11 +262,13 @@ def _valid_quotes(batch: _VecBatch) -> np.ndarray:
         & np.isfinite(batch.rate)
         & np.isfinite(batch.q)
         & np.isfinite(batch.tte)
-        & (batch.price >= 0.0)
+        & np.isfinite(stock)
+        & np.isfinite(cash)
+        & (batch.price > lower)
         & (batch.tte > 0.0)
         & (batch.spot > 0.0)
         & (batch.strike > 0.0)
-        & (batch.price <= upper)
+        & (batch.price < upper)
     )
 
 

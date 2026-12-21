@@ -9,6 +9,25 @@ from falak_options import black_scholes
 from falak_options import settings as config
 
 
+def _check_european_bounds(
+    inputs: black_scholes.PricingInputs,
+    price: decimal.Decimal,
+) -> None:
+    """Reject limiting prices before a flat vega can mimic convergence."""
+    time = inputs.time_to_expiry_years
+    stock = inputs.spot * (-inputs.dividend_yield * time).exp()
+    cash = inputs.strike * (-inputs.risk_free_rate * time).exp()
+    if inputs.right == black_scholes.OptionRight.CALL:
+        lower, upper = max(0, stock - cash), stock
+    else:
+        lower, upper = max(0, cash - stock), cash
+    if not lower < price < upper:
+        raise ValueError(
+            f"market_price must be strictly between European bounds "
+            f"{lower} and {upper}"
+        )
+
+
 class IVSolverResult(_roots.Result):
     """European volatility and diagnostics for all attempted stages.
 
@@ -110,6 +129,7 @@ class IVSolver:
             _roots.validate_quote(
                 inputs, market_price, self._settings.min_time_to_expiry_years
             )
+            _check_european_bounds(inputs, market_price)
             attempt = self._newton(inputs, market_price)
             if attempt.converged:
                 return attempt

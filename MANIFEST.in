@@ -1,1 +1,6 @@
 include examples/quotes.csv
+recursive-include docs *.md
+recursive-include benchmarks *.py
+include CHANGELOG.md uv.lock pylintrc
+recursive-include tests *.py
+include CONTRIBUTING.md

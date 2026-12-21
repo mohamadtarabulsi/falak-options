@@ -78,7 +78,7 @@ them and accepts mixed case for the headers, style and right.
 
 | Column | What to enter |
 | --- | --- |
-| `style` | `European` for Black–Scholes or `American` for the 128-step tree |
+| `style` | `European` for Black–Scholes or `American` for the adaptive binomial tree |
 | `right` | `call` or `put`, also accepted as `C` or `P` |
 | `spot`, `strike` | Positive amounts per unit in the same currency |
 | `time_to_expiry_years` | Remaining years, such as `0.5` for six months or `0` at expiry |
@@ -136,6 +136,31 @@ examples of American exercise and implied volatility.
 | [`style_router`](src/falak_options/style_router.py) | Select a model from supplied exercise terms or a symbol heuristic. Pass the exercise style explicitly when known. |
 | [`settings`](src/falak_options/settings.py), [`datetime_coerce`](src/falak_options/datetime_coerce.py) | Frozen precision and convergence controls, and validation of timezone-aware event times. |
 
+## How accurate are the prices?
+
+[QuantLib comparisons](docs/reference.md) cover 4,410 European prices,
+1,268 implied volatilities, European sensitivities and 26 American prices.
+The largest American difference in the reference run was 0.00809 per unit.
+Most of those cases start at 1,024 steps. These measurements apply only
+to the published grid and settings.
+
+A tree starts at 128 steps by default and retries invalid branch
+probabilities up to 2,000 steps. To require agreement between successive
+trees as well, set an absolute tolerance per unit.
+
+```sh
+falak-options examples/quotes.csv --steps 128 --max-steps 2000 --price-tolerance 0.01
+```
+
+In Python, set `GreeksSettings.crr_price_tolerance` to a positive Decimal.
+Inspect `CrrResult.steps` and `price_change`. The latter reports the larger
+change in the American and European prices. An unset value means no
+successive-price check was recorded. Agreement can occur by chance,
+particularly if a dividend moves between grid points.
+
+See [runtime measurements](docs/performance.md), [release checks](docs/operations.md)
+and [migration notes](CHANGELOG.md).
+
 ## Limits
 
 - The American path returns prices and diagnostics only. All Greeks are
@@ -148,9 +173,10 @@ examples of American exercise and implied volatility.
 - A quote may have no identifiable volatility near intrinsic value, at
   expiry or outside the search interval. Decimal precision cannot recover
   information a quote lacks. The batch solver has float64 precision.
-- If a tree degenerates, the style router can warn and retry a complete
-  European calculation when there are no cash payments. Use the direct
-  American classes when a model substitution would be unacceptable.
+- Routers raise on a failed tree by default. Only explicit
+  `allow_european_fallback=True` can enable a warned substitution after
+  degeneracy. Cash schedules and failed convergence checks preclude it.
+  A European estimate cannot represent an early exercise right.
 - The models assume constant rates and volatility. No market data,
   contract master, yield curve, transaction costs or execution logic is
   included.

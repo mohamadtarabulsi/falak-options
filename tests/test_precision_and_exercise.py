@@ -33,7 +33,7 @@ def _contract() -> black_scholes.PricingInputs:
 def test_infeasible_tree_restarts_entire_iv_search_or_fails() -> None:
     """A one-step tree needs sigma >= 0.5 at this carry and maturity."""
     controls = settings.GreeksSettings(
-        crr_steps=1, bisection_vol_high=decimal.Decimal("0.4")
+        crr_steps=1, crr_max_steps=1, bisection_vol_high=decimal.Decimal("0.4")
     )
     contract = _contract()
     reference = black_scholes.BlackScholesPricer().price(contract)
@@ -51,7 +51,13 @@ def test_infeasible_tree_restarts_entire_iv_search_or_fails() -> None:
     assert isinstance(
         caught.value.__cause__, crr_american.LatticeDegeneracyError
     )
-    router = style_router.StyleAwareIvSolver(settings=controls)
+    with pytest.raises(crr_iv_solver.CrrIvSolverError):
+        style_router.StyleAwareIvSolver(settings=controls).solve(
+            symbol="ABC", **quote
+        )
+    router = style_router.StyleAwareIvSolver(
+        settings=controls, allow_european_fallback=True
+    )
     with pytest.warns(RuntimeWarning, match="European"):
         result = router.solve(symbol="ABC", **quote)
     assert abs(

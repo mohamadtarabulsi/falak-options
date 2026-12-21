@@ -3,7 +3,9 @@
 
 import dataclasses
 import decimal
+import functools
 
+from falak_options import _dividends
 from falak_options import _roots
 from falak_options import black_scholes
 from falak_options import crr_american
@@ -70,16 +72,17 @@ class CrrAmericanIvSolver:
             right: Call or put.
             dividend_yield: Continuous annual yield without a cash schedule.
             discrete_dividends: Pairs of years to ex-date and cash per share.
-                A nonempty schedule overrides the continuous yield.
+                Use zero continuous yield with a cash schedule.
 
         Returns:
             Annualized volatility as a fraction, method, iteration count and
-            absolute price error. A match at the lower bound can occur when
-            immediate exercise makes the price insensitive to volatility.
+            absolute price error. Trial prices use the same refinement and
+            convergence settings as direct American pricing.
 
         Raises:
             TypeError: A number is not Decimal.
-            ValueError: Invalid quote or contract.
+            ValueError: Invalid contract or quote at or below intrinsic value.
+                Immediate exercise can leave volatility unidentified.
             CrrIvSolverError: No feasible lattice or root in the bracket.
         """
         inputs = black_scholes.PricingInputs(
@@ -91,16 +94,20 @@ class CrrAmericanIvSolver:
             right,
             dividend_yield,
         )
-        if discrete_dividends:
-            inputs = dataclasses.replace(
-                inputs, dividend_yield=decimal.Decimal(0)
-            )
         with decimal.localcontext() as context:
             context.prec = self._settings.mpmath_dps
             _roots.validate_quote(
                 inputs, market_price, self._settings.min_time_to_expiry_years
             )
-            return self._search(inputs, market_price, discrete_dividends)
+            difference = spot - strike
+            if right == black_scholes.OptionRight.PUT:
+                difference = -difference
+            if market_price < difference:
+                raise ValueError("American quote below intrinsic value")
+            if market_price == max(0, difference):
+                raise ValueError("IV is unidentified at intrinsic value")
+            dividends = _dividends.validated(inputs, discrete_dividends)
+            return self._search(inputs, market_price, dividends)
 
     def _search(
         self,
@@ -126,6 +133,7 @@ class CrrAmericanIvSolver:
         price: decimal.Decimal,
         dividends: crr_american.DividendSchedule,
     ) -> tuple[_roots.Point, int, bool]:
+        @functools.cache
         def objective(sigma: decimal.Decimal) -> _roots.Point:
             """Evaluate the American pricing error.
 
@@ -142,7 +150,8 @@ class CrrAmericanIvSolver:
             return _roots.Point(sigma, value.theo_price - price)
 
         controls = self._settings
-        low = self._minimum_volatility(inputs)
+        steps = min(controls.crr_steps, controls.crr_max_steps)
+        low = self._minimum_volatility(inputs, steps, dividends)
         high = controls.bisection_vol_high
         search = _roots.Brent(
             controls.crr_iv_price_tol,
@@ -150,26 +159,57 @@ class CrrAmericanIvSolver:
             controls.bisection_max_iterations,
         )
         try:
+            # A modest trial can avoid thousands of extra cash nodes at
+            # the lower endpoint. Keep the exact endpoints for tolerance
+            # checks, where even an optional trial could fail to converge.
+            probe = decimal.Decimal(".01")
+            if (
+                dividends
+                and controls.crr_price_tolerance is None
+                and low < probe < high
+                and objective(probe).error <= 0
+            ):
+                low = probe
+            # Most quotes already bracket at the initial depth. Only pay
+            # for finer low-volatility trials if this endpoint is too high.
+            while steps < controls.crr_max_steps:
+                if low < high and objective(low).error <= 0:
+                    break
+                steps = min(steps * 2, controls.crr_max_steps)
+                low = self._minimum_volatility(inputs, steps, dividends)
             if low >= high:
                 raise crr_american.LatticeDegeneracyError(
                     "No admissible lattice within the volatility bounds"
                 )
             return search.search(objective, low, high)
-        except crr_american.LatticeDegeneracyError as exc:
+        except (
+            crr_american.LatticeDegeneracyError,
+            crr_american.LatticeConvergenceError,
+        ) as exc:
             raise CrrIvSolverError(
-                "Degenerate American lattice",
+                f"American lattice failed: {exc}",
                 last_volatility=low,
                 last_residual=decimal.Decimal("Infinity"),
                 iterations=0,
             ) from exc
 
     def _minimum_volatility(
-        self, inputs: black_scholes.PricingInputs
+        self,
+        inputs: black_scholes.PricingInputs,
+        steps: int,
+        dividends: crr_american.DividendSchedule,
     ) -> decimal.Decimal:
-        controls = self._settings
-        # Risk-neutral up probability requires |r - q| sqrt(dt) <= sigma.
+        # Risk-neutral up probability requires |r - q| sqrt(dt) < sigma.
         # Shift the low endpoint slightly inwards to avoid rounding at p=0,1.
-        steps = min(controls.crr_steps, controls.crr_max_steps)
         dt = inputs.time_to_expiry_years / steps
         edge = abs(inputs.risk_free_rate - inputs.dividend_yield) * dt.sqrt()
+        if dividends:
+            # Cash intervals shrink with depth, so reserve enough space
+            # for the finest possible convergence check.
+            if self._settings.crr_price_tolerance is not None:
+                steps = self._settings.crr_max_steps
+                dt = inputs.time_to_expiry_years / steps
+            drops = _dividends.by_step(dividends, dt, steps)
+            width = _dividends.log_drop(inputs.spot, drops, steps)
+            edge = max(edge, width / (2 * _dividends.MAX_PADDING * dt.sqrt()))
         return max(inputs.volatility, edge + decimal.Decimal("1e-12"))
