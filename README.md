@@ -152,6 +152,10 @@ python -m falak_options examples/market.csv --market --price-tolerance 0.01
 | put-us | 4.82497 | 4.69–4.75 | above_ask | +0.07497 |
 | call-eu | 10.45058 | 10.46–10.47 | below_bid | −0.00942 |
 
+The `--price-tolerance 0.01` flag refined the tree from 128 to 256 steps,
+which explains why the American put costs 4.82497 here and 4.8222 in the
+[Quickstart](#quickstart).
+
 The table rounds for display. The command compares unrounded prices.
 `gap_per_unit` is zero on either boundary or inside the spread.
 Outside, it is the model price minus the nearest boundary. The command
