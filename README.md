@@ -1,8 +1,9 @@
 # falak-options
 
 [![Checks](https://github.com/mohamadtarabulsi/falak-options/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/mohamadtarabulsi/falak-options/actions/workflows/checks.yml)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
-[![Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-287745)](LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/falak-options)](https://pypi.org/project/falak-options/)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://github.com/mohamadtarabulsi/falak-options/blob/main/pyproject.toml)
+[![Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-287745)](https://github.com/mohamadtarabulsi/falak-options/blob/main/LICENSE)
 
 Compare European and American option prices, calculate European Greeks,
 and recover implied volatility from a quote. Use `Decimal` for individual
@@ -10,41 +11,47 @@ contracts or the optional NumPy and SciPy solver for batches of European
 quotes. The mathematical formulas require no machine learning training
 and do not predict future market movements.
 
-[Quickstart](#quickstart) · [Price your own CSV](#price-your-own-csv) · [Pricing conventions](#pricing-conventions) · [Methods](#methods) · [Algorithms](docs/algorithms.md) · [Contributing](CONTRIBUTING.md)
+[Installation](#installation) · [Quickstart](#quickstart) · [Price your own CSV](#price-your-own-csv) · [Pricing conventions](#pricing-conventions) · [Methods](#methods) · [Algorithms](https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/algorithms.md) · [Contributing](https://github.com/mohamadtarabulsi/falak-options/blob/main/CONTRIBUTING.md)
 
 ## Explore pricing and risk
 
-- [Check and interpolate a volatility surface](docs/surface.md) across
+- [Check and interpolate a volatility surface](https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/surface.md) across
   strikes and expirations. The screen flags potential arbitrage for review.
-- [Price a book and apply market shocks](docs/portfolio.md) or run batches
-  in parallel. [Price European options under Heston](docs/heston.md) with
+- [Price a book and apply market shocks](https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/portfolio.md) or run batches
+  in parallel. [Price European options under Heston](https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/heston.md) with
   your own variance parameters.
-- [Reproduce the Cboe comparison](docs/market.md). On one historical SPXW
+- [Reproduce the Cboe comparison](https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/market.md). On one historical SPXW
   chain, **536 of 549** held-out call estimates fell inside the spread.
   This measures interpolation within one snapshot.
 
-Open [the interactive guide](docs/index.html) in a browser from a local
+Open [the interactive guide](https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/index.html) in a browser from a local
 checkout. All calculations run on your device.
 
 ## Installation
 
-With Python 3.11 or later, install the release wheel in a virtual
-environment. This includes the `vector` extra.
+Install [falak-options from PyPI](https://pypi.org/project/falak-options/)
+in a virtual environment with Python 3.11 or later.
 
 ```sh
-python -m pip install "falak-options[vector] @ https://github.com/mohamadtarabulsi/falak-options/releases/download/v0.4.0/falak_options-0.4.0-py3-none-any.whl"
+python -m pip install falak-options
+falak-options --help
 ```
 
-For the example files and an editable install, use a separate environment.
+The base package uses mpmath for scalar pricing. For batch pricing,
+vectorized implied volatility or Heston pricing, add NumPy and SciPy
+with the `vector` extra.
 
 ```sh
-git clone https://github.com/mohamadtarabulsi/falak-options.git
+python -m pip install "falak-options[vector]"
+```
+
+You can run the Quickstart and price your own CSV files without Git.
+To get the sample files used below, clone the repository.
+
+```sh
+git clone --depth 1 https://github.com/mohamadtarabulsi/falak-options.git
 cd falak-options
-python -m pip install -e .
 ```
-
-The scalar API depends only on mpmath. To use the batch solver, install
-the optional dependencies with `python -m pip install -e '.[vector]'`.
 
 ## Quickstart
 
@@ -76,7 +83,7 @@ to get the difference before rounding the displayed prices.
 
 ## Price your own CSV
 
-From the repository root, try the [synthetic template](examples/quotes.csv).
+From the repository root, try the [synthetic template](https://github.com/mohamadtarabulsi/falak-options/blob/main/examples/quotes.csv).
 Its first two rows reproduce the put comparison above.
 
 ```sh
@@ -140,7 +147,7 @@ price. Both are required with `--market` and must satisfy
 optional `quote_id` column. Supply unique, printable IDs after trimming
 spaces. IDs beginning with `=`, `+`, `-` or `@` are rejected.
 
-Try the [three synthetic quotes](examples/market.csv).
+Try the [three synthetic quotes](https://github.com/mohamadtarabulsi/falak-options/blob/main/examples/market.csv).
 
 ```sh
 python -m falak_options examples/market.csv --market --price-tolerance 0.01
@@ -179,24 +186,24 @@ one-percentage-point change.
 
 ## Methods
 
-See the [algorithm notes](docs/algorithms.md) for pseudocode and worked
+See the [algorithm notes](https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/algorithms.md) for pseudocode and worked
 examples of American exercise and implied volatility.
 
 | Module | Purpose and reference |
 | --- | --- |
-| [`quote_csv`](src/falak_options/quote_csv.py) | Read contracts from a CSV and return the model price and source line for each record. |
-| [`black_scholes`](src/falak_options/black_scholes.py) | [Black and Scholes](https://doi.org/10.1086/260062) prices with [Merton's dividend adjustment](https://finance.martinsewell.com/option-pricing/Merton1973.pdf). Computes delta, gamma, theta, vega, rho, vanna, vomma and charm. |
-| [`crr_american`](src/falak_options/crr_american.py) | [Cox, Ross and Rubinstein](https://www.sciencedirect.com/science/article/pii/0304405X79900151) binomial tree. At each step, compare exercise with discounted continuation. Returns the price, European benchmark and early exercise premium. |
-| [`iv_solver`](src/falak_options/iv_solver.py) | Invert the European price with safeguarded Halley updates and a bracketed [Brent search](https://maths-people.anu.edu.au/~brent/pub/pub005.html). |
-| [`crr_iv_solver`](src/falak_options/crr_iv_solver.py) | Find a root of the American price error within the region of valid tree probabilities. Each trial uses the same American model. |
-| [`iv_vec`](src/falak_options/iv_vec.py) | Optional European batch inversion using Newton steps and bisection. Inspect the returned diagnostics before using results. |
-| [`spread_greeks`](src/falak_options/spread_greeks.py) | Aggregate signed leg exposures and classify common spreads from their rights, strikes, maturities and quantities. |
-| [`style_router`](src/falak_options/style_router.py) | Select a model from supplied exercise terms or a symbol heuristic. Pass the exercise style explicitly when known. |
-| [`settings`](src/falak_options/settings.py), [`datetime_coerce`](src/falak_options/datetime_coerce.py) | Frozen precision and convergence controls, and validation of timezone-aware event times. |
+| [`quote_csv`](https://github.com/mohamadtarabulsi/falak-options/blob/main/src/falak_options/quote_csv.py) | Read contracts from a CSV and return the model price and source line for each record. |
+| [`black_scholes`](https://github.com/mohamadtarabulsi/falak-options/blob/main/src/falak_options/black_scholes.py) | [Black and Scholes](https://doi.org/10.1086/260062) prices with [Merton's dividend adjustment](https://finance.martinsewell.com/option-pricing/Merton1973.pdf). Computes delta, gamma, theta, vega, rho, vanna, vomma and charm. |
+| [`crr_american`](https://github.com/mohamadtarabulsi/falak-options/blob/main/src/falak_options/crr_american.py) | [Cox, Ross and Rubinstein](https://www.sciencedirect.com/science/article/pii/0304405X79900151) binomial tree. At each step, compare exercise with discounted continuation. Returns the price, European benchmark and early exercise premium. |
+| [`iv_solver`](https://github.com/mohamadtarabulsi/falak-options/blob/main/src/falak_options/iv_solver.py) | Invert the European price with safeguarded Halley updates and a bracketed [Brent search](https://maths-people.anu.edu.au/~brent/pub/pub005.html). |
+| [`crr_iv_solver`](https://github.com/mohamadtarabulsi/falak-options/blob/main/src/falak_options/crr_iv_solver.py) | Find a root of the American price error within the region of valid tree probabilities. Each trial uses the same American model. |
+| [`iv_vec`](https://github.com/mohamadtarabulsi/falak-options/blob/main/src/falak_options/iv_vec.py) | Optional European batch inversion using Newton steps and bisection. Inspect the returned diagnostics before using results. |
+| [`spread_greeks`](https://github.com/mohamadtarabulsi/falak-options/blob/main/src/falak_options/spread_greeks.py) | Aggregate signed leg exposures and classify common spreads from their rights, strikes, maturities and quantities. |
+| [`style_router`](https://github.com/mohamadtarabulsi/falak-options/blob/main/src/falak_options/style_router.py) | Select a model from supplied exercise terms or a symbol heuristic. Pass the exercise style explicitly when known. |
+| [`settings`](https://github.com/mohamadtarabulsi/falak-options/blob/main/src/falak_options/settings.py), [`datetime_coerce`](https://github.com/mohamadtarabulsi/falak-options/blob/main/src/falak_options/datetime_coerce.py) | Frozen precision and convergence controls, and validation of timezone-aware event times. |
 
 ## How accurate are the prices?
 
-[QuantLib comparisons](docs/reference.md) cover 4,410 European prices,
+[QuantLib comparisons](https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/reference.md) cover 4,410 European prices,
 1,268 implied volatilities, European sensitivities and 26 American prices.
 The largest American difference in the reference run was 0.00809 per unit.
 Most of those cases start at 1,024 steps. These measurements apply only
@@ -216,8 +223,8 @@ change in the American and European prices. An unset value means no
 successive-price check was recorded. Agreement can occur by chance,
 particularly if a dividend moves between grid points.
 
-See [runtime measurements](docs/performance.md), [release checks](docs/operations.md)
-and [migration notes](CHANGELOG.md).
+See [runtime measurements](https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/performance.md), [release checks](https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/operations.md)
+and [migration notes](https://github.com/mohamadtarabulsi/falak-options/blob/main/CHANGELOG.md).
 
 ## Limits
 
@@ -245,7 +252,7 @@ and [migration notes](CHANGELOG.md).
 ## Testing and contributing
 
 From the repository root, install the test dependencies and run the
-[test suite](tests).
+[test suite](https://github.com/mohamadtarabulsi/falak-options/tree/main/tests).
 
 ```sh
 python -m pip install -e '.[test]'
@@ -257,7 +264,7 @@ checks Hull and Haug reference examples, put-call parity, finite differences,
 tree convergence, price-to-volatility round trips, scalar and vector
 agreement, and generated inputs. Regressions exercise degenerate trees,
 negative rates, spread signs and concurrent precision settings. See
-[CONTRIBUTING.md](CONTRIBUTING.md) for formatting and lint checks.
+[CONTRIBUTING.md](https://github.com/mohamadtarabulsi/falak-options/blob/main/CONTRIBUTING.md) for formatting and lint checks.
 
 ## Project background
 
@@ -265,4 +272,4 @@ Extracted from Falak, a research and engineering project I built. It never trade
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE).
+Licensed under the [Apache License 2.0](https://github.com/mohamadtarabulsi/falak-options/blob/main/LICENSE).

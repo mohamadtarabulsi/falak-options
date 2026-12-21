@@ -90,7 +90,7 @@ workflow identity on all three files before trusting the checksum list.
 
 ```sh
 repo=mohamadtarabulsi/falak-options
-gh release download v0.4.0 --repo "$repo"
+gh release download v0.4.1 --repo "$repo"
 for file in *.whl *.tar.gz SHA256SUMS; do
   gh attestation verify "$file" --repo "$repo" --bundle provenance.jsonl \
     --signer-workflow "$repo/.github/workflows/release.yml" || exit 1
@@ -114,11 +114,14 @@ coverage of all possible mutations.
 
 ## Publish the verified files to PyPI
 
-Before the first upload, the owner must set up a
+Maintain a
 [trusted publisher](https://docs.pypi.org/trusted-publishers/adding-a-publisher/)
 for `falak-options` with GitHub owner `mohamadtarabulsi`, repository
 `falak-options`, workflow `pypi.yml` and environment `pypi`.
 Restrict that environment to the default branch. Run **Publish to PyPI**
 from `main` with the published release tag. It verifies the signed
 packages and uploads the same bytes. No long-lived upload token is needed.
-Until that succeeds, use the GitHub wheel linked in the README.
+In a fresh virtual environment, run
+`python -m pip install --no-cache-dir falak-options` and
+`python -m pip check`. Verify the installed version with
+`python -m pip show falak-options` and run the README Quickstart.

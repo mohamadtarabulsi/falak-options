@@ -5,7 +5,7 @@ parameters for how variance moves over time. It prices one European call or
 put with a constant interest rate and continuous dividend yield. The caller
 supplies the parameters. This module does not fit them to a volatility surface.
 
-Install the numerical dependencies with `python -m pip install -e '.[vector]'`.
+Install the numerical dependencies with `python -m pip install 'falak-options[vector]'`.
 
 ```python
 from decimal import Decimal
