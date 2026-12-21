@@ -14,7 +14,7 @@ limit or an empty check causes a nonzero exit. The first discrepancy includes
 the contract so it can be reproduced. No market data or random draws are
 needed.
 
-## Results for version 0.3.0
+## Results
 
 The largest absolute differences on Python 3.11 with QuantLib 1.44.1
 were as follows. The last row compares two QuantLib grids.

@@ -1,13 +1,18 @@
-# falak-options
+# Falak Options
 
 [![Checks](https://github.com/mohamadtarabulsi/falak-options/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/mohamadtarabulsi/falak-options/actions/workflows/checks.yml)
 [![PyPI](https://img.shields.io/pypi/v/falak-options)](https://pypi.org/project/falak-options/)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://github.com/mohamadtarabulsi/falak-options/blob/main/pyproject.toml)
 [![Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-287745)](https://github.com/mohamadtarabulsi/falak-options/blob/main/LICENSE)
 
-Price European and American options in Python and compare each price with the
-bid and ask. If you have quotes but no volatility estimate, solve for implied
-volatility (IV) and calculate European Greeks.
+**Turn option quotes into implied volatility, Greeks and portfolio risk in
+Python.** Price European and American contracts, check quotes for inconsistent
+prices and see how a portfolio changes when spot or volatility moves.
+
+[Quickstart](#quickstart) · [Use your CSV](#price-your-own-csv) · [Pricing and risk](#explore-pricing-and-risk) · [Results](#how-accurate-are-the-prices) · [Documentation](https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/README.md)
+
+On a [Cboe SPXW sample](https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/market.md), **536 of 549** call prices
+interpolated from neighboring strikes fell within the held-out bid and ask.
 
 [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/mohamadtarabulsi/falak-options/blob/main/examples/chain.ipynb)
 [Preview the option chain notebook](https://github.com/mohamadtarabulsi/falak-options/blob/main/examples/chain.ipynb) · [CSV format](https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/pricing.md#price-your-own-csv) · [Pricing models](https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/algorithms.md)
@@ -126,9 +131,24 @@ print(result[["quote_id", "status", "iv", "delta", "reason"]])
 
 ## How accurate are the prices?
 
-On an [August 25, 2023 SPXW snapshot](https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/market.md), **536 of 549**
-interpolated call prices fell within the bid–ask spread of the quotes left
-out of the fit. The [QuantLib comparison](https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/reference.md) covers 4,410
-European prices, 1,268 implied volatilities and 26 American prices.
+**Interpolating market quotes.** We used 573 calls across 24 expirations
+from the August 25, 2023 SPXW snapshot and held out 549 more. Falak filled in
+each missing strike using calls from the same expiration. **536 prices fell
+inside the spread and 13 fell outside.** The mean absolute difference from
+the quoted midpoint was **0.0945 index points**.
+
+[Reproduce the market comparison](https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/market.md) · [See how interpolation works](https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/surface.md)
+
+**Checking numerical accuracy.** On a separate grid of contracts, we compared
+Falak with QuantLib 1.44.1. The table shows the largest absolute difference
+in each check.
+
+| Calculation | Contracts | Maximum difference |
+| --- | ---: | ---: |
+| European price | 4,410 | 2.274 × 10⁻¹³ |
+| European implied volatility, in decimal units | 1,268 | 9.5 × 10⁻¹¹ |
+| American price | 26 | 0.00809 |
+
+[Run the reference checks and inspect the grids](https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/reference.md)
 
 [Contributing](https://github.com/mohamadtarabulsi/falak-options/blob/main/CONTRIBUTING.md) · [Changelog](https://github.com/mohamadtarabulsi/falak-options/blob/main/CHANGELOG.md) · [License](https://github.com/mohamadtarabulsi/falak-options/blob/main/LICENSE)
