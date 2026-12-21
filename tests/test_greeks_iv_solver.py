@@ -176,11 +176,15 @@ def test_normal_path_uses_halley(
         time_to_expiry_years=decimal.Decimal("0.5"),
         risk_free_rate=decimal.Decimal("0.05"),
         market_price=market,
+        initial_volatility=decimal.Decimal("0.19"),
         right=black_scholes.OptionRight.CALL,
     )
     assert result.method == "halley"
-    assert result.iterations > 0
-    assert result.method != "newton"
+    assert result.iterations > 1
+    assert result.converged
+    assert abs(
+        result.implied_volatility - decimal.Decimal("0.30")
+    ) < decimal.Decimal("1e-10")
 
 
 def test_solver_returns_residual_within_tolerance(

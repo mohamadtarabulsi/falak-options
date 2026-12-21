@@ -12,11 +12,13 @@ python -m pip install uv==0.13.9
 uv sync --locked --all-extras --python 3.11
 . .venv/bin/activate
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
-black --check src/falak_options tests benchmarks
-pylint --rcfile=pylintrc --recursive=y src/falak_options tests benchmarks
+black --check src/falak_options tests benchmarks tools
+pylint --rcfile=pylintrc --recursive=y src/falak_options tests benchmarks tools
 coverage run --branch --source=falak_options -m pytest -Werror
 coverage report --fail-under=90
-python -m build --no-isolation
+uv audit --locked
+python tools/mutations.py
+python tools/build_release.py
 python benchmarks/performance.py
 python benchmarks/reference.py
 ```
@@ -80,3 +82,43 @@ digests and uploads files to the draft without replacing existing assets.
 Review the checks, download the draft files and verify them before
 publishing. A manual workflow run from the default branch can retry
 the build for the recorded tag.
+
+## Verify provenance and repeat the build
+
+Use a recent GitHub CLI. Download into an empty directory and verify the
+workflow identity on all three files before trusting the checksum list.
+
+```sh
+repo=mohamadtarabulsi/falak-options
+gh release download v0.4.0 --repo "$repo"
+for file in *.whl *.tar.gz SHA256SUMS; do
+  gh attestation verify "$file" --repo "$repo" --bundle provenance.jsonl \
+    --signer-workflow "$repo/.github/workflows/release.yml" || exit 1
+done
+sha256sum -c SHA256SUMS
+```
+
+The provenance identifies the workflow run on the default branch. Check
+its `.github/release.txt` against the tag. The build script archives the
+committed revision twice, orders entries, normalizes permissions and sets
+timestamps from the commit. It refuses to write to a nonempty `dist/`.
+Compare both digests with a fresh rebuild using the same Python and build
+environment. The signature establishes origin. Quantitative suitability
+requires separate review.
+
+Each pull request compares the current code with v0.3.0 on the same
+runner. Inspect the workflow summary and timings artifact. Treat slowdowns
+above 20% as prompts to repeat measurements on an idle host. The mutation
+check exercises a small set of selected mistakes. It does not estimate
+coverage of all possible mutations.
+
+## Publish the verified files to PyPI
+
+Before the first upload, the owner must set up a
+[trusted publisher](https://docs.pypi.org/trusted-publishers/adding-a-publisher/)
+for `falak-options` with GitHub owner `mohamadtarabulsi`, repository
+`falak-options`, workflow `pypi.yml` and environment `pypi`.
+Restrict that environment to the default branch. Run **Publish to PyPI**
+from `main` with the published release tag. It verifies the signed
+packages and uploads the same bytes. No long-lived upload token is needed.
+Until that succeeds, use the GitHub wheel linked in the README.

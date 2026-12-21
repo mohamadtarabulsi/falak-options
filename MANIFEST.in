@@ -4,3 +4,6 @@ recursive-include benchmarks *.py
 include CHANGELOG.md uv.lock pylintrc
 recursive-include tests *.py
 include CONTRIBUTING.md
+recursive-include tools *.py
+include docs/index.html
+include docs/.nojekyll

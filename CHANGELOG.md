@@ -1,5 +1,29 @@
 # Release notes
 
+## 0.4.0
+
+### Price a portfolio and investigate questionable quotes
+
+- Screen European calls for inconsistent bounds, strike slopes, convexity
+  and calendar ordering. Interpolate prices and recover implied volatility
+  inside the supported grid.
+- Aggregate signed positions and Greeks, reprice scenarios and distribute
+  large batches across workers. Improve decimal arithmetic at extreme inputs.
+- Price European calls and puts under Heston with caller-supplied parameters.
+  Check the implementation against QuantLib and the constant-volatility model
+  against a separate numerical integral.
+
+On one Cboe SPXW snapshot, 536 of 549 held-out call estimates fell within
+the spread. The mean absolute midpoint error was 0.094516 index points.
+These are same-day interpolation results. Performance on other dates and
+in illiquid markets remains unmeasured.
+
+### Verify the release
+
+Try the interactive calculator in `docs/index.html`. See `docs/market.md`
+for the sample, selection rules and limitations. The release includes
+a wheel, a source distribution, checksums and signed build provenance.
+
 ## 0.3.0
 
 ### Check model prices against quotes

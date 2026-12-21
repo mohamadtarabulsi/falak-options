@@ -12,9 +12,30 @@ and do not predict future market movements.
 
 [Quickstart](#quickstart) · [Price your own CSV](#price-your-own-csv) · [Pricing conventions](#pricing-conventions) · [Methods](#methods) · [Algorithms](docs/algorithms.md) · [Contributing](CONTRIBUTING.md)
 
+## Explore pricing and risk
+
+- [Check and interpolate a volatility surface](docs/surface.md) across
+  strikes and expirations. The screen flags potential arbitrage for review.
+- [Price a book and apply market shocks](docs/portfolio.md) or run batches
+  in parallel. [Price European options under Heston](docs/heston.md) with
+  your own variance parameters.
+- [Reproduce the Cboe comparison](docs/market.md). On one historical SPXW
+  chain, **536 of 549** held-out call estimates fell inside the spread.
+  This measures interpolation within one snapshot.
+
+Open [the interactive guide](docs/index.html) in a browser from a local
+checkout. All calculations run on your device.
+
 ## Installation
 
-Use Python 3.11 or later and Git. In a virtual environment, run
+With Python 3.11 or later, install the release wheel in a virtual
+environment. This includes the `vector` extra.
+
+```sh
+python -m pip install "falak-options[vector] @ https://github.com/mohamadtarabulsi/falak-options/releases/download/v0.4.0/falak_options-0.4.0-py3-none-any.whl"
+```
+
+For the example files and an editable install, use a separate environment.
 
 ```sh
 git clone https://github.com/mohamadtarabulsi/falak-options.git

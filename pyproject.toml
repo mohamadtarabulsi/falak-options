@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "falak-options"
-version = "0.3.0"
+version = "0.4.0"
 description = "Price European and American options in Python with Decimal arithmetic, compute Greeks, and solve for implied volatility."
 keywords = [
     "quantitative-finance",
@@ -30,7 +30,7 @@ Documentation = "https://github.com/mohamadtarabulsi/falak-options/blob/main/doc
 Issues = "https://github.com/mohamadtarabulsi/falak-options/issues"
 
 [project.optional-dependencies]
-audit = ["build", "black", "coverage", "pylint==3.3.9", "setuptools>=77", "QuantLib==1.44.1"]
+audit = ["build", "black", "coverage", "pylint>=4.0.9,<5", "setuptools>=77", "QuantLib==1.44.1"]
 vector = ["numpy>=1.24", "scipy>=1.11"]
 test = ["hypothesis>=6", "pytest>=8", "numpy>=1.24", "scipy>=1.11"]
 

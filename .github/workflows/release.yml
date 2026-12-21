@@ -19,7 +19,7 @@ jobs:
     outputs:
       tag: ${{ steps.release.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -34,7 +34,7 @@ jobs:
           git checkout --detach "$revision"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.11"
       - name: Build and test the installed wheel from the source archive
@@ -44,7 +44,7 @@ jobs:
           python -m pip install uv==0.13.9
           uv sync --locked --all-extras --no-install-project --python 3.11
           . .venv/bin/activate
-          python -m build --no-isolation
+          python tools/build_release.py
           test -f dist/*-"${TAG#v}"-py3-none-any.whl
           uv pip install --offline --no-deps dist/*.whl
           uv pip check
@@ -52,7 +52,7 @@ jobs:
           tar -xzf dist/*.tar.gz -C "$RUNNER_TEMP/suite" --strip-components=1
           (cd "$RUNNER_TEMP/suite" && python -m pytest -Werror)
           (cd dist && sha256sum *.tar.gz *.whl > SHA256SUMS)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: packages
           path: dist/
@@ -63,10 +63,20 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: packages
+      - id: sign
+        name: Sign build provenance for the packages and checksums
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: |
+            *.whl
+            *.tar.gz
+            SHA256SUMS
       - name: Attach verified packages to the existing draft
         env:
           GH_TOKEN: ${{ github.token }}
@@ -75,4 +85,8 @@ jobs:
         run: |
           test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
           sha256sum -c SHA256SUMS
-          gh release upload "$TAG" *.whl *.tar.gz SHA256SUMS
+          cp "${{ steps.sign.outputs.bundle-path }}" provenance.jsonl
+          for file in *.whl *.tar.gz SHA256SUMS; do
+            gh attestation verify "$file" --repo "$GH_REPO" --bundle provenance.jsonl
+          done
+          gh release upload "$TAG" *.whl *.tar.gz SHA256SUMS provenance.jsonl

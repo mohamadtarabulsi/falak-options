@@ -1,0 +1,428 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Explore European option prices and Greeks, then reproduce the calculation in Python with Falak Options. Includes guides for quote files, American options, surfaces and portfolio risk.">
+<title>Falak Options · Option pricing in Python</title>
+<style>
+:root {
+  --paper: #f6f6f0;
+  --ink: #162e31;
+  --subtle: #526360;
+  --teal: #086a60;
+  --line: #cfd7cf;
+  --graph: #113439;
+  --yellow: #f4d579;
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 16px/1.5 "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+header, main, footer { width: min(1140px, 91%); margin: auto; }
+header, nav, .brand, .row, .actions, footer { display: flex; align-items: center; }
+header, .row, footer { justify-content: space-between; }
+header { padding: 19px 0; border-bottom: 1px solid var(--line); }
+.brand { font-size: 21px; font-weight: 600; letter-spacing: -.045em; gap: 10px; }
+nav { gap: 30px; font-size: 14px; font-weight: 500; }
+a { color: inherit; text-decoration: none; }
+a:hover, .link:hover { color: var(--teal); text-decoration: underline; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; padding: 0; border: 0; }
+:focus-visible { outline: 3px solid #098679; outline-offset: 4px; }
+#guide, #calculator { scroll-margin-top: 24px; }
+.intro {
+  display: grid;
+  grid-template-columns: 1.07fr 1fr;
+  gap: 6%;
+  align-items: center;
+  padding: 54px 0 46px;
+}
+h1, h2, p, figure, pre, dl, dd { margin: 0; }
+h1, #guide h2 {
+  font: 400 clamp(50px, 6.2vw, 82px)/.99 Georgia, "Times New Roman", serif;
+  letter-spacing: -.055em;
+}
+h1 em { color: var(--teal); font-weight: inherit; }
+.intro p { max-width: 510px; color: var(--subtle); font-size: 18px; margin-bottom: 18px; }
+.install { display: flex; gap: 10px; font-size: 13px; font-weight: 600; }
+.install > * { padding: 8px 15px; border-radius: 6px; border: 1px solid var(--line); }
+.install > :first-child { color: white; background: var(--ink); border-color: var(--ink); }
+.install > :first-child:hover { background: var(--teal); }
+.workspace { background: #fff; border-radius: 16px; border: 1px solid #d8dfd6; overflow: hidden; }
+#calculator { display: grid; grid-template-columns: 37% 1fr; }
+.controls { padding: 30px; }
+h2 { font-size: 21px; font-weight: 600; letter-spacing: -.035em; }
+.link { color: var(--teal); font-size: 14px; font-weight: 600; }
+.type { display: flex; background: #edf1ec; border-radius: 7px; padding: 4px; margin: 20px 0; }
+.type label { flex: 1; cursor: pointer; position: relative; }
+.type input { position: absolute; opacity: 0; }
+.type span { display: block; text-align: center; font-size: 14px; font-weight: 600; padding: 7px; }
+.type input:focus-visible + span { outline: 3px solid var(--teal); }
+.type input:checked + span {
+  background: white;
+  color: var(--teal);
+  border-radius: 5px;
+  box-shadow: 0 1px 3px #152b261a;
+}
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 15px 18px; }
+.fields label { font-size: 13px; font-weight: 500; color: var(--subtle); }
+.fields input {
+  display: block;
+  font: 17px/1.3 var(--mono);
+  margin-top: 5px;
+  border: 1px solid #cdd7d2;
+  border-radius: 6px;
+  padding: 10px 12px;
+  color: var(--ink);
+  width: 100%;
+}
+.fields input:invalid { border: 1px solid #b53b28; }
+#problem { color: #a02e22; font-size: 14px; margin-top: 15px; }
+#problem:empty { display: none; }
+#chartPanel { min-width: 0; background: var(--graph); color: white; padding: 28px 34px 23px; }
+dl { display: grid; grid-template-columns: 1.45fr 1fr 1fr 1fr; gap: 12px; align-items: end; }
+dt, figcaption { color: #c0d9d5; font-size: 13px; }
+dd { font: 500 clamp(16px, 1.9vw, 24px)/1.35 var(--mono); letter-spacing: -.045em; }
+#value { color: var(--yellow); font-size: clamp(23px, 3vw, 37px); line-height: 1.17; }
+#plot { display: block; width: 100%; height: 246px; margin-top: 14px; }
+figcaption { display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; }
+.key:before {
+  content: "";
+  width: 22px;
+  border-top: 2px solid var(--yellow);
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 8px;
+}
+.key + .key:before { border-color: #9fd9cd; border-top-style: dashed; }
+.note { padding: 16px 26px; gap: 12px; border-top: 1px solid var(--line); }
+.note p { font-size: 13px; color: var(--subtle); max-width: 80%; }
+details { border-top: 1px solid var(--line); }
+summary { color: var(--teal); cursor: pointer; padding: 13px 26px; font-size: 14px; font-weight: 600; }
+pre { overflow: auto; padding: 18px 26px; background: #eff4f0; font: 14px/1.65 var(--mono); }
+#guide { padding: 72px 0; }
+#guide h2 { font-size: 44px; }
+.guides { margin-top: 28px; display: grid; grid-template-columns: repeat(2,1fr); column-gap: 52px; }
+.guides a { display: grid; grid-template-columns: 1fr auto; padding: 18px 0; border-top: 1px solid var(--line); }
+.guides a:hover { text-decoration: none; }
+.guides a:hover strong { text-decoration: underline; }
+.out, .guides a:after { display: inline-block; transform: rotate(-45deg); }
+.guides a:after { content: "→"; color: var(--teal); grid-area: 1 / 2; }
+.guides strong { font-size: 17px; font-weight: 600; letter-spacing: -.02em; }
+.guides span { color: var(--subtle); font-size: 14px; }
+footer { padding: 20px 0 36px; border-top: 1px solid var(--line); font-size: 13px; color: var(--subtle); }
+@media (max-width: 960px) {
+  .controls, #chartPanel { padding: 22px; }
+  .fields { column-gap: 10px; }
+  #calculator { grid-template-columns: 40% 1fr; }
+  .intro p { font-size: 16px; }
+  .intro { gap: 3%; }
+}
+@media (max-width: 760px) {
+  #calculator, .intro, .guides { grid-template-columns: 1fr; }
+  nav { gap: 16px; }
+  nav a:first-child { display: none; }
+  .intro { padding: 35px 0 28px; gap: 18px; }
+  h1 { font-size: clamp(46px, 10vw, 58px); }
+  h1 br { display: none; }
+  .note { display: grid; padding: 16px 20px; }
+  .note p { max-width: unset; }
+  .note .link { justify-self: start; }
+  #plot { height: 220px; }
+  #guide { padding: 46px 0; }
+}
+@media (max-width: 510px) {
+  .brand { font-size: 18px; gap: 5px; }
+  nav { font-size: 13px; gap: 12px; }
+  header { padding: 12px 0; }
+  .controls, #chartPanel { padding: 18px; }
+  dl { grid-template-columns: repeat(3,1fr); gap: 10px; }
+  dl div:first-child { grid-column: 1 / -1; }
+  #value { font-size: 30px; }
+  dd { font-size: 17px; }
+  dt, figcaption { font-size: 12px; }
+  .install { font-size: 12px; }
+  .install > * { padding: 8px 12px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <a href="#top" class="brand">
+    <svg width="36" height="36" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+      <circle cx="20" cy="20" r="14.5" stroke="#086a60" stroke-width="2"/>
+      <ellipse cx="20" cy="20" rx="21" ry="6" transform="rotate(-36 20 20)" stroke="#086a60" stroke-width="2"/>
+      <circle cx="20" cy="20" r="5.2" fill="#086a60"/>
+    </svg>
+    Falak Options
+  </a>
+  <nav aria-label="Main">
+    <a href="#calculator">Calculator</a>
+    <a href="#guide">Guides</a>
+    <a href="https://github.com/mohamadtarabulsi/falak-options">GitHub <span class="out" aria-hidden="true">→</span></a>
+  </nav>
+</header>
+
+<main>
+  <section class="intro">
+    <h1>Option pricing <br>in <em>Python.</em></h1>
+    <div>
+      <p>Price European and American options, estimate implied volatility and measure portfolio risk. Start with a single contract or load your own quotes.</p>
+      <div class="install">
+        <a href="https://github.com/mohamadtarabulsi/falak-options#installation">Install for Python 3.11+ <span class="out" aria-hidden="true">→</span></a>
+        <a href="#guide">Explore guides ↓</a>
+      </div>
+    </div>
+  </section>
+
+  <div class="workspace">
+    <section id="calculator" aria-labelledby="calculator-title">
+      <form class="controls" id="terms">
+        <div class="row">
+          <h2 id="calculator-title">European option</h2>
+          <button type="reset" class="link">Reset</button>
+        </div>
+        <div class="type" role="radiogroup" aria-label="Option type">
+          <label><input type="radio" name="right" value="CALL" checked><span>Call</span></label>
+          <label><input type="radio" name="right" value="PUT"><span>Put</span></label>
+        </div>
+        <div class="fields">
+          <label>Spot price<input name="spot" type="number" required min="0.01" max="100000" step="any" value="100"></label>
+          <label>Strike price<input name="strike" type="number" required min="0.01" max="100000" step="any" value="100"></label>
+          <label>Expiry (years)<input name="time" type="number" required min="0" max="20" step="any" value="1"></label>
+          <label>Volatility (%)<input name="vol" type="number" required min="0" max="300" step="any" value="20"></label>
+          <label>Risk-free rate (%)<input name="rate" type="number" required min="-10" max="30" step="any" value="5"></label>
+          <label>Dividend yield (%)<input name="yield" type="number" required min="0" max="30" step="any" value="0"></label>
+        </div>
+        <p id="problem" role="alert"></p>
+      </form>
+      <figure id="chartPanel">
+        <dl aria-live="polite" aria-atomic="true">
+          <div><dt>Price per unit</dt><dd id="value">—</dd></div>
+          <div><dt>Delta</dt><dd id="delta">—</dd></div>
+          <div><dt>Gamma</dt><dd id="gamma">—</dd></div>
+          <div><dt>Vega / 1 pp</dt><dd id="vega">—</dd></div>
+        </dl>
+        <svg id="plot" role="img" aria-label="Option value as a function of spot price"></svg>
+        <figcaption>
+          <span class="key">Model price</span>
+          <span class="key">Payoff at expiry</span>
+        </figcaption>
+      </figure>
+    </section>
+    <noscript><p>Enable JavaScript for live prices or run the Python examples in the guides.</p></noscript>
+    <div class="row note">
+      <p>This browser example uses Black–Scholes with annualized volatility and continuously compounded rates. Vega shows the change per percentage point. Inputs stay in your browser.</p>
+      <button type="button" class="link" id="copy">Copy Python</button>
+    </div>
+    <details id="source">
+      <summary>Reproduce with Decimal in Python</summary>
+      <pre id="python" tabindex="0"></pre>
+    </details>
+  </div>
+
+  <section id="guide" aria-labelledby="guide-title">
+    <h2 id="guide-title">Library guides</h2>
+    <div class="guides">
+      <a href="https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/market.md">
+        <strong>Market data</strong><span>Load and validate your own quotes.</span>
+      </a>
+      <a href="https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/algorithms.md">
+        <strong>Pricing and inversion</strong><span>Compare exercise styles and solve for implied volatility.</span>
+      </a>
+      <a href="https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/surface.md">
+        <strong>Volatility surfaces</strong><span>Screen strikes and expiries before interpolation.</span>
+      </a>
+      <a href="https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/heston.md">
+        <strong>Heston model</strong><span>Price options with stochastic variance.</span>
+      </a>
+      <a href="https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/portfolio.md">
+        <strong>Portfolio risk</strong><span>Aggregate sensitivities and apply market shocks.</span>
+      </a>
+      <a href="https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/reference.md">
+        <strong>Reference checks</strong><span>Compare model results with independent benchmarks.</span>
+      </a>
+      <a href="https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/performance.md">
+        <strong>Performance</strong><span>Review timing measurements and runtime budgets.</span>
+      </a>
+      <a href="https://github.com/mohamadtarabulsi/falak-options/blob/main/docs/operations.md">
+        <strong>Operations</strong><span>Check conventions, assumptions and limitations.</span>
+      </a>
+    </div>
+  </section>
+</main>
+<footer>
+  <span>Falak Options</span>
+  <a href="https://github.com/mohamadtarabulsi/falak-options/blob/main/LICENSE">Apache License 2.0 <span class="out" aria-hidden="true">→</span></a>
+</footer>
+<script id="pricing">
+"use strict";
+const density = x => Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI);
+
+// Integrate the normal density via a positive-term series about zero.
+// Outside eight standard deviations the omitted tail is under 7e-16.
+function normal(x) {
+  if (Math.abs(x) >= 8) return x > 0 ? 1 : 0;
+  let term = x;
+  let sum = x;
+  for (let n = 1; n <= 160; n++) {
+    term *= x * x / (2 * n + 1);
+    if (sum + term === sum) break;
+    sum += term;
+  }
+  return Math.max(0, Math.min(1, 0.5 + density(x) * sum));
+}
+
+function price({spot, strike, time, vol, rate, yield: dividend, right}) {
+  const sign = right === "CALL" ? 1 : -1;
+  const t = time;
+  const discount = Math.exp(-dividend * t / 100);
+  const stock = spot * discount;
+  const cash = strike * Math.exp(-rate * t / 100);
+  const relative = (spot - strike) / strike;
+  const logRatio = Math.abs(relative) < 0.5 ? Math.log1p(relative) : Math.log(spot / strike);
+  const moneyness = logRatio + (rate - dividend) * t / 100;
+  const intrinsic = sign * (Math.abs(moneyness) < 0.1
+    ? cash * Math.expm1(moneyness) : stock - cash);
+  if (t <= 1e-12 || vol <= 1e-6) {
+    const weight = intrinsic === 0 ? 0.5 : Number(intrinsic > 0);
+    return {
+      value: Math.max(0, intrinsic), delta: sign * discount * weight,
+      gamma: 0, vega: 0
+    };
+  }
+  const deviation = vol / 100 * Math.sqrt(t);
+  const d1 = moneyness / deviation + deviation / 2;
+  const d2 = d1 - deviation;
+  const value = sign * (stock * normal(sign * d1) - cash * normal(sign * d2));
+  return {
+    value: Math.max(0, intrinsic, value),
+    delta: sign * discount * normal(sign * d1),
+    gamma: discount * density(d1) / (spot * deviation),
+    vega: stock * density(d1) * Math.sqrt(t) / 100
+  };
+}
+
+function pythonExample(inputs) {
+  return `from decimal import Decimal as D
+from falak_options import black_scholes as bs
+
+contract = bs.PricingInputs(
+    spot=D("${inputs.spot}"),
+    strike=D("${inputs.strike}"),
+    time_to_expiry_years=D("${inputs.time}"),
+    volatility=D("${inputs.vol}") / 100,
+    risk_free_rate=D("${inputs.rate}") / 100,
+    dividend_yield=D("${inputs.yield}") / 100,
+    right=bs.OptionRight.${inputs.right},
+)
+result = bs.BlackScholesPricer().price(contract)
+print(result.theo_price, result.delta, result.gamma, result.vega / 100)`;
+}
+
+</script>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const terms = byId("terms");
+const plot = byId("plot");
+const fields = ["value", "delta", "gamma", "vega"];
+
+function draw(inputs, value) {
+  const width = plot.clientWidth;
+  const height = plot.clientHeight;
+  if (!width) return;
+  const {spot, strike, right} = inputs;
+  const low = Math.min(spot, strike) * 0.65;
+  const high = Math.max(spot, strike) * 1.35;
+  const payoff = s => Math.max(0, right === "CALL" ? s - strike : strike - s);
+  const end = right === "CALL" ? high : low;
+  const top = Math.max(price({...inputs, spot: end}).value, payoff(end)) * 1.08;
+  const left = 54;
+  const bottom = height - 51;
+  const x = s => left + (width - left - 28) * (s - low) / (high - low);
+  const y = p => bottom - (bottom - 12) * p / top;
+  const label = n => Number(n.toPrecision(4));
+  let svg = '<g fill="#c0d9d5" font-family="monospace" font-size="11">';
+  for (let i = 0; i <= 4; i++) {
+    const tick = top * i / 4;
+    svg += `<path d="M${left} ${y(tick)}H${width - 28}" stroke="#39595d"/>
+      <text x="${left - 9}" y="${y(tick) + 4}" text-anchor="end">${label(tick)}</text>`;
+  }
+  const count = width < 430 ? 2 : 4;
+  for (let i = 0; i <= count; i++) {
+    const s = low + i * (high - low) / count;
+    svg += `<text x="${x(s)}" y="${bottom + 18}" text-anchor="middle">${label(s)}</text>`;
+  }
+  svg += `<text x="${x((low + high) / 2)}" y="${height - 6}" text-anchor="middle">Spot price</text></g>`;
+  // Include the strike and the selected spot for an exact kink and marker.
+  const points = [spot, strike];
+  for (let i = 0; i <= 180; i++) points.push(low + (high - low) * i / 180);
+  const path = points.sort((a, b) => a - b).map(s =>
+    x(s) + "," + y(price({...inputs, spot: s}).value)
+  ).join(" ");
+  svg += `<g fill="none">
+    <polygon points="${x(low)},${bottom} ${path} ${x(high)},${bottom}" fill="#efd274" opacity=".07"/>
+    <path d="M${x(spot)} ${bottom} V${y(value)}" stroke="#f4d579" stroke-dasharray="3 3"/>
+    <path d="M${x(low)} ${y(payoff(low))} L${x(strike)} ${bottom} L${x(high)} ${y(payoff(high))}"
+      stroke="#9fd9cd" stroke-width="1.7" stroke-dasharray="5 5"/>
+    <polyline points="${path}" stroke="#f4d579" stroke-width="2.6" stroke-linejoin="round"/>
+    <circle cx="${x(spot)}" cy="${y(value)}" r="5" stroke="#113439" stroke-width="2" fill="#f4d579"/>
+  </g>`;
+  plot.innerHTML = svg;
+}
+
+function update() {
+  byId("copy").textContent = "Copy Python";
+  const invalid = terms.querySelector("input:invalid");
+  byId("copy").disabled = Boolean(invalid);
+  if (invalid) {
+    byId("problem").textContent =
+      invalid.closest("label").textContent + " must be between " + invalid.min + " and " + invalid.max + ".";
+    for (const field of fields) byId(field).textContent = "—";
+    plot.replaceChildren();
+    byId("python").textContent = "Complete the contract terms to generate code.";
+    return;
+  }
+  byId("problem").textContent = "";
+  const inputs = Object.fromEntries(new FormData(terms));
+  for (const key of Object.keys(inputs)) {
+    if (key !== "right") inputs[key] = Number(inputs[key]);
+  }
+  const result = price(inputs);
+  for (const field of fields) {
+    const n = result[field];
+    byId(field).textContent = Math.abs(n) >= 1000 ? n.toExponential(3)
+      : (Math.abs(n) < 0.00005 ? 0 : n).toFixed(4);
+  }
+  draw(inputs, result.value);
+  byId("python").textContent = pythonExample(inputs);
+}
+
+terms.addEventListener("input", update);
+terms.addEventListener("submit", event => event.preventDefault());
+terms.addEventListener("reset", () => setTimeout(update, 0));
+byId("copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(byId("python").textContent);
+    byId("copy").textContent = "Copied";
+  } catch {
+    byId("source").open = true;
+    byId("python").focus();
+    const selection = window.getSelection();
+    selection.selectAllChildren(byId("python"));
+    byId("copy").textContent = "Code selected";
+  }
+});
+new ResizeObserver(update).observe(plot);
+update();
+</script>
+</body>
+</html>

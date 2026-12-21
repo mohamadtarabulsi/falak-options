@@ -13,10 +13,11 @@ jobs:
       matrix:
         python: ["3.11", "3.12"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+          fetch-depth: 0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ matrix.python }}
       - name: Install the locked audit environment
@@ -24,15 +25,27 @@ jobs:
           python -m pip install uv==0.13.9
           uv sync --locked --all-extras --python "${{ matrix.python }}"
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-      - run: black --check src/falak_options tests benchmarks
-      - run: pylint --rcfile=pylintrc --recursive=y src/falak_options tests benchmarks
+      - run: black --check src/falak_options tests benchmarks tools
+      - run: pylint --rcfile=pylintrc --recursive=y src/falak_options tests benchmarks tools
       - name: Run tests with branch coverage
         run: |
           coverage run --branch --source=falak_options -m pytest -Werror
           coverage report --fail-under=90
       - run: python -m build --no-isolation
       - name: Check accuracy and runtime budgets
+        shell: bash
         if: matrix.python == '3.11'
         run: |
-          python benchmarks/performance.py
+          python tools/mutations.py
+          python tools/compare_runtime.py v0.3.0 | tee performance.md
+          cat performance.md >> "$GITHUB_STEP_SUMMARY"
           python benchmarks/reference.py
+          python benchmarks/stochastic.py
+          python benchmarks/portfolio_stress.py
+      - name: Retain the comparison with the previous release
+        if: matrix.python == '3.11'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: timings
+          path: performance.md
+          if-no-files-found: error

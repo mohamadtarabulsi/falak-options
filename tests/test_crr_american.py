@@ -49,6 +49,26 @@ def test_crr_deep_itm_put_geq_bsm() -> None:
     assert res.exercised_early is True
 
 
+def test_two_step_put_discounts_early_exercise() -> None:
+    """Check a tree where exercise at the first down node is optimal."""
+    pricer = crr_american.CrrAmericanPricer(settings=_settings(steps=2))
+    inputs = black_scholes.PricingInputs(
+        spot=decimal.Decimal(100),
+        strike=decimal.Decimal(100),
+        time_to_expiry_years=decimal.Decimal(2),
+        risk_free_rate=decimal.Decimal("1.1").ln(),
+        volatility=decimal.Decimal("1.25").ln(),
+        right=black_scholes.OptionRight.PUT,
+    )
+    # Annual up and down factors of 1.25 and 0.8 imply p(down) = 1/3.
+    # At 80, exercise pays 20 and holding pays 36 / (3 * 1.1). At 125,
+    # both terminal payoffs are zero. Discount the first payment once.
+    result = pricer.price(inputs)
+    expected = decimal.Decimal(200) / 33
+    assert result.exercised_early
+    assert abs(result.theo_price - expected) < decimal.Decimal("1e-20")
+
+
 def test_crr_converges_to_bsm_european_limit() -> None:
     """A call without dividends approaches its European value."""
     settings = _settings(steps=2000)

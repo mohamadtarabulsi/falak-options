@@ -128,7 +128,11 @@ def _mpf_to_decimal(
     text = mpmath.nstr(value, digits or mpmath.mp.dps, strip_zeros=False)
     if not isinstance(text, str):
         raise TypeError(f"mpmath.nstr returned {type(text).__name__}, not str")
-    return decimal.Decimal(text)
+    # A tiny normal tail can have an exponent beyond Decimal's storage
+    # range. Apply the working context during conversion so it underflows
+    # just like exp() in the density calculation.
+    with decimal.localcontext(prec=digits or mpmath.mp.dps) as ctx:
+        return ctx.create_decimal(text)
 
 
 def _at_boundary(inputs: PricingInputs, finite_tau: bool) -> GreeksResult:
