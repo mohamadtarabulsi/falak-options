@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.4.1
+
+### Install from PyPI
+
+- Install with `python -m pip install falak-options`. Add the `vector`
+  extra for batch pricing, vectorized implied volatility and Heston pricing.
+- Explain why the market example refines the American put tree to 256
+  steps while the Quickstart uses 128. Pricing behavior is unchanged.
+
 ## 0.4.0
 
 ### Price a portfolio and investigate questionable quotes
