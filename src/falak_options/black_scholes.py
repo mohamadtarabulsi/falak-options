@@ -13,6 +13,9 @@ from falak_options import datetime_coerce
 from falak_options import settings as config
 
 _ZERO = decimal.Decimal(0)
+# The two terms of an at-the-money price can agree to 14 places just
+# above the default time and volatility cutoffs (sigma * sqrt(T) = 1e-14).
+PRICE_GUARD_DIGITS = 16
 
 
 class OptionRight(enum.StrEnum):
@@ -131,8 +134,11 @@ def _mpf_to_decimal(
 def _at_boundary(inputs: PricingInputs, finite_tau: bool) -> GreeksResult:
     tau = inputs.time_to_expiry_years
     discount = (-inputs.dividend_yield * tau).exp()
-    spot = inputs.spot * discount
-    strike = inputs.strike * (-inputs.risk_free_rate * tau).exp()
+    # At expiry, multiplying by one can round the inputs across the kink.
+    spot, strike = inputs.spot, inputs.strike
+    if tau:
+        spot *= discount
+        strike *= (-inputs.risk_free_rate * tau).exp()
     sign = 1 if inputs.right == OptionRight.CALL else -1
     payoff = sign * (spot - strike)
     weight = (
@@ -168,7 +174,7 @@ class BlackScholesPricer:
         self._settings = settings or config.GreeksSettings()
         # Two pricers may evaluate the normal CDF at different precisions.
         self._math = mpmath.mp.clone()
-        self._math.dps = self._settings.mpmath_dps
+        self._math.dps = self._settings.mpmath_dps + PRICE_GUARD_DIGITS
         self._sqrt_two = self._math.sqrt(2)
         self._sqrt_two_pi = _mpf_to_decimal(
             self._math.sqrt(2 * self._math.pi), self._math.dps
@@ -188,7 +194,7 @@ class BlackScholesPricer:
         Returns:
             Price and seven sensitivities in the units defined by GreeksResult.
         """
-        with decimal.localcontext(prec=self._settings.mpmath_dps):
+        with decimal.localcontext(prec=self._math.dps) as context:
             finite_tau = (
                 inputs.time_to_expiry_years
                 > self._settings.min_time_to_expiry_years
@@ -197,8 +203,17 @@ class BlackScholesPricer:
                 not finite_tau
                 or inputs.volatility <= self._settings.min_volatility
             ):
-                return _at_boundary(inputs, finite_tau)
-            return self._price_regular(inputs)
+                result = _at_boundary(inputs, finite_tau)
+            else:
+                result = self._price_regular(inputs)
+            # Round once, after subtracting nearly equal discounted amounts.
+            context.prec = self._settings.mpmath_dps
+            return GreeksResult(
+                **{
+                    field.name: context.plus(getattr(result, field.name))
+                    for field in dataclasses.fields(result)
+                }
+            )
 
     def _price_regular(self, inputs: PricingInputs) -> GreeksResult:
         tau, sigma = inputs.time_to_expiry_years, inputs.volatility

@@ -1,5 +1,32 @@
 # Release notes
 
+## 0.3.0
+
+### Check model prices against quotes
+
+Run `python -m falak_options examples/market.csv --market` from a checkout
+or call `quote_csv.audit_csv(path, market=True)`. Each result reports the
+unrounded model price, its position relative to the spread and the signed
+distance to the nearest edge. Prices inside the spread have zero gap.
+Use `--audit` without bid and ask columns to inspect the European price,
+exercise premium and tree diagnostics. The default CSV output is unchanged.
+
+### Pricing fixes
+
+- Require a more accurate fit for tiny European premiums. Previously a
+  call priced at 1e-13 could be reported as converged at a volatility
+  that repriced it near 9e-9. The regression covers both inversion paths.
+- Preserve precision for nearly equal strikes and spots. Handle extreme
+  tails in batch inversion without losing the residual to underflow.
+- Keep the stock at zero after a cash dividend exhausts its value.
+  Correct exercise values at that boundary and tighten the admissibility
+  checks for American implied volatility.
+
+A cash-dividend put can have multiple implied volatilities. Check the
+recovered premium on a finer grid. See the
+[pricing checks](https://github.com/mohamadtarabulsi/falak-options/blob/v0.3.0/docs/reference.md)
+for the QuantLib comparison and its scope.
+
 ## 0.2.0
 
 ### Pricing

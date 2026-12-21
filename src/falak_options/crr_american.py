@@ -1,11 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Cox-Ross-Rubinstein American option lattice with crr_steps=128 by default.
 
-Cash dividends shift the continuation value at the nearest lattice step.
-With cash dividends the European benchmark uses the same tree. Otherwise
-the analytical European price sets a lower bound on the American price.
-Rounding ex-dates and interpolating values near a cash payment introduce
-discretization error. Agreement between meshes is no guarantee of accuracy.
+Cash contracts round ex-dates to the nearest step. Both exercise styles
+then use the same tree for their European benchmark. Other contracts
+use the analytic European price as a lower bound on the American price.
 """
 
 import dataclasses
@@ -65,14 +63,7 @@ class _Tree:
     def continuation(
         self, values: list[decimal.Decimal]
     ) -> list[decimal.Decimal]:
-        """Discount next-period values on the recombining grid.
-
-        Args:
-            values: Option values one step ahead, ordered by spot price.
-
-        Returns:
-            Holding values before the early exercise decision.
-        """
+        """Discount next-period values, ordered by spot, to this step."""
         return [
             self.down_weight * values[j] + self.up_weight * values[j + 1]
             for j in range(len(values) - 1)
@@ -132,11 +123,10 @@ def _rollback(
     # When waiting always pays at least as much, the premium is zero.
     # Comparing a finite tree to an analytic price could imply a premium.
     sign = 1 if inputs.right == black_scholes.OptionRight.CALL else -1
-    if (
-        not tree.dividends
-        and sign * inputs.risk_free_rate >= 0
-        and sign * inputs.dividend_yield <= 0
-    ):
+    can_wait = (
+        sign * inputs.risk_free_rate >= 0 and sign * inputs.dividend_yield <= 0
+    )
+    if can_wait and not tree.dividends:
         return CrrResult(european_price, european_price, _ZERO, steps, False)
     american = tree.intrinsic[::2]
     european = american
@@ -157,8 +147,15 @@ def _rollback(
             offset = steps - level
             nodes = tree.nodes[offset:-offset:2]
             drop = tree.dividends[level]
-            european = _dividends.shift(nodes, european, drop)
-            american = _dividends.shift(nodes, american, drop)
+            remaining = inputs.time_to_expiry_years * offset / steps
+            exercise = _payoff(inputs, _ZERO)
+            hold = exercise * (-inputs.risk_free_rate * remaining).exp()
+            if exercise > hold and nodes[0] <= drop:
+                exercised = True
+            european = _dividends.shift(nodes, european, drop, hold)
+            american = _dividends.shift(
+                nodes, american, drop, max(exercise, hold)
+            )
             # A put holder can exercise immediately after the stock goes ex.
             if inputs.right == black_scholes.OptionRight.PUT:
                 for j, node in enumerate(nodes):
@@ -174,6 +171,10 @@ def _rollback(
     if tree.dividends:
         # The last entry is the root. Earlier entries are low-spot padding.
         european_price = european[-1]
+        # Payouts only make waiting more attractive for a zero or negative
+        # rate put. Avoid reporting exercise from rounding in deep nodes.
+        if can_wait and sign < 0:
+            american[-1], exercised = european_price, False
     price = max(american[-1], european_price)
     return CrrResult(
         price, european_price, price - european_price, steps, exercised
@@ -205,6 +206,11 @@ class CrrAmericanPricer:
         """
         self._settings = settings or config.GreeksSettings()
         self._bsm = black_scholes.BlackScholesPricer(settings=self._settings)
+
+    @property
+    def settings(self) -> config.GreeksSettings:
+        """Return the immutable controls used by this tree."""
+        return self._settings
 
     def price(
         self,
@@ -334,24 +340,20 @@ class CrrAmericanPricer:
             The price per unit of the underlying.
 
         Raises:
-            ValueError: If the contract or pricing assumptions are invalid.
+            ValueError: Invalid terms, probabilities or tree convergence.
             TypeError: If an input amount has the wrong type.
-            LatticeDegeneracyError: No valid probabilities at the step cap.
-            LatticeConvergenceError: Price bounds, cash grid limits or
-                tolerance checks failed.
         """
-        return self.price(
-            black_scholes.PricingInputs(
-                spot=spot,
-                strike=strike,
-                time_to_expiry_years=time_to_expiry_years,
-                risk_free_rate=risk_free_rate,
-                volatility=volatility,
-                right=black_scholes.OptionRight.CALL,
-                dividend_yield=dividend_yield,
-            ),
-            discrete_dividends=discrete_dividends,
-        ).theo_price
+        inputs = black_scholes.PricingInputs(
+            spot,
+            strike,
+            time_to_expiry_years,
+            risk_free_rate,
+            volatility,
+            black_scholes.OptionRight.CALL,
+            dividend_yield,
+        )
+        result = self.price(inputs, discrete_dividends=discrete_dividends)
+        return result.theo_price
 
     def put_price(
         self,
@@ -379,21 +381,17 @@ class CrrAmericanPricer:
             The price per unit of the underlying.
 
         Raises:
-            ValueError: If the contract or pricing assumptions are invalid.
+            ValueError: Invalid terms, probabilities or tree convergence.
             TypeError: If an input amount has the wrong type.
-            LatticeDegeneracyError: No valid probabilities at the step cap.
-            LatticeConvergenceError: Price bounds, cash grid limits or
-                tolerance checks failed.
         """
-        return self.price(
-            black_scholes.PricingInputs(
-                spot=spot,
-                strike=strike,
-                time_to_expiry_years=time_to_expiry_years,
-                risk_free_rate=risk_free_rate,
-                volatility=volatility,
-                right=black_scholes.OptionRight.PUT,
-                dividend_yield=dividend_yield,
-            ),
-            discrete_dividends=discrete_dividends,
-        ).theo_price
+        inputs = black_scholes.PricingInputs(
+            spot,
+            strike,
+            time_to_expiry_years,
+            risk_free_rate,
+            volatility,
+            black_scholes.OptionRight.PUT,
+            dividend_yield,
+        )
+        result = self.price(inputs, discrete_dividends=discrete_dividends)
+        return result.theo_price

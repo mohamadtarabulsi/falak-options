@@ -111,6 +111,39 @@ for result in quote_csv.price_csv("my_quotes.csv"):
     print(result.line, result.price_per_unit)
 ```
 
+## Compare prices with your quotes
+
+Add `bid` and `ask` in the same currency and per-unit scale as the model
+price. Both are required with `--market` and must satisfy
+`0 ≤ bid ≤ ask`. To trace the results back to your data, include an
+optional `quote_id` column. Supply unique, printable IDs after trimming
+spaces. IDs beginning with `=`, `+`, `-` or `@` are rejected.
+
+Try the [three synthetic quotes](examples/market.csv).
+
+```sh
+python -m falak_options examples/market.csv --market --price-tolerance 0.01
+```
+
+| Quote | Model price | Bid–ask | Position | Gap per unit |
+| --- | ---: | ---: | --- | ---: |
+| put-eu | 4.64695 | 4.64–4.65 | inside | 0 |
+| put-us | 4.82497 | 4.69–4.75 | above_ask | +0.07497 |
+| call-eu | 10.45058 | 10.46–10.47 | below_bid | −0.00942 |
+
+The table rounds for display. The command compares unrounded prices.
+`gap_per_unit` is zero on either boundary or inside the spread.
+Outside, it is the model price minus the nearest boundary. The command
+rejects gaps that need more than 4,096 significant digits. Use a gap to
+investigate inputs, quote timing and model assumptions. A gap alone
+does not establish a trading opportunity.
+
+Use `--audit` without market prices to inspect the European reference,
+early exercise premium, tree depth and last refinement change. Missing
+diagnostics are blank. In Python, call
+`quote_csv.audit_csv("examples/market.csv", market=True)` for the same
+comparison with default tree settings.
+
 ## Pricing conventions
 
 Amounts are per unit of the underlying. Time is in years. Supply annualized
@@ -173,6 +206,9 @@ and [migration notes](CHANGELOG.md).
 - A quote may have no identifiable volatility near intrinsic value, at
   expiry or outside the search interval. Decimal precision cannot recover
   information a quote lacks. The batch solver has float64 precision.
+  A cash dividend capped at the remaining stock value can give a put
+  multiple implied volatilities. A successful inversion finds one root.
+  Reprice on more than one mesh before relying on the result.
 - Routers raise on a failed tree by default. Only explicit
   `allow_european_fallback=True` can enable a warned substitution after
   degeneracy. Cash schedules and failed convergence checks preclude it.

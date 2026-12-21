@@ -40,10 +40,26 @@ class CrrAmericanIvSolver:
         """Configure the volatility search.
 
         Args:
-            pricer: Optional American model. Its tree depth should match
-                the settings used to compute the lower volatility bound.
-            settings: Search limits, precision and default tree depth.
+            pricer: Optional American model and default search settings.
+            settings: Search limits, precision and tree controls.
+
+        Raises:
+            ValueError: Explicit pricing controls conflict with the model.
         """
+        if pricer is not None:
+            settings = settings or pricer.settings
+            for field in (
+                "crr_steps",
+                "crr_max_steps",
+                "crr_price_tolerance",
+                "mpmath_dps",
+                "min_volatility",
+                "min_time_to_expiry_years",
+            ):
+                if getattr(pricer.settings, field) != getattr(settings, field):
+                    raise ValueError(
+                        f"American pricer and IV disagree on {field}"
+                    )
         self._settings = settings or config.GreeksSettings()
         self._pricer = pricer or crr_american.CrrAmericanPricer(
             settings=self._settings
@@ -81,8 +97,8 @@ class CrrAmericanIvSolver:
 
         Raises:
             TypeError: A number is not Decimal.
-            ValueError: Invalid contract or quote at or below intrinsic value.
-                Immediate exercise can leave volatility unidentified.
+            ValueError: Invalid contract, quote outside the price bounds,
+                or volatility unidentified at a boundary.
             CrrIvSolverError: No feasible lattice or root in the bracket.
         """
         inputs = black_scholes.PricingInputs(
@@ -107,7 +123,36 @@ class CrrAmericanIvSolver:
             if market_price == max(0, difference):
                 raise ValueError("IV is unidentified at intrinsic value")
             dividends = _dividends.validated(inputs, discrete_dividends)
+            self._validate_boundaries(inputs, market_price, dividends)
             return self._search(inputs, market_price, dividends)
+
+    def _validate_boundaries(
+        self,
+        inputs: black_scholes.PricingInputs,
+        price: decimal.Decimal,
+        dividends: crr_american.DividendSchedule,
+    ) -> None:
+        """Reject limiting prices even if a finite tree can reproduce them."""
+        if inputs.right == black_scholes.OptionRight.CALL:
+            base, rate = inputs.spot, inputs.dividend_yield
+        else:
+            base, rate = inputs.strike, inputs.risk_free_rate
+        upper = base * max(1, (-rate * inputs.time_to_expiry_years).exp())
+        if price >= upper:
+            raise ValueError("IV is unidentified at the upper bound")
+        deterministic = self._pricer.price(
+            dataclasses.replace(inputs, volatility=decimal.Decimal(0)),
+            discrete_dividends=dividends,
+        ).theo_price
+        # A cash drop capped at the stock value can make a put nonconvex.
+        # Its deterministic price need not be a lower bound.
+        if price == deterministic or (
+            price < deterministic
+            and (
+                not dividends or inputs.right == black_scholes.OptionRight.CALL
+            )
+        ):
+            raise ValueError("Quote at or below the zero-volatility bound")
 
     def _search(
         self,
@@ -153,6 +198,13 @@ class CrrAmericanIvSolver:
         steps = min(controls.crr_steps, controls.crr_max_steps)
         low = self._minimum_volatility(inputs, steps, dividends)
         high = controls.bisection_vol_high
+        if controls.min_volatility >= high:
+            raise CrrIvSolverError(
+                "Volatility bracket contains only deterministic prices",
+                last_volatility=high,
+                last_residual=decimal.Decimal("Infinity"),
+                iterations=0,
+            )
         search = _roots.Brent(
             controls.crr_iv_price_tol,
             controls.crr_iv_xtol,
@@ -212,4 +264,8 @@ class CrrAmericanIvSolver:
             drops = _dividends.by_step(dividends, dt, steps)
             width = _dividends.log_drop(inputs.spot, drops, steps)
             edge = max(edge, width / (2 * _dividends.MAX_PADDING * dt.sqrt()))
-        return max(inputs.volatility, edge + decimal.Decimal("1e-12"))
+        return max(
+            inputs.volatility,
+            self._settings.min_volatility.next_plus(),
+            edge + decimal.Decimal("1e-12"),
+        )

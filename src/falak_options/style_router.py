@@ -283,8 +283,7 @@ class StyleAwareIvSolver:
             right: Call or put.
             dividend_yield: Continuous annual yield.
             discrete_dividends: Pairs of years to ex-date and cash per share.
-                A nonempty schedule requires American exercise and overrides
-                the continuous dividend yield.
+                Requires American exercise and a zero continuous yield.
             vendor_exercise_style: Optional explicit exercise rule.
 
         Returns:

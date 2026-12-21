@@ -141,9 +141,8 @@ def test_charm_vanna_zero_at_expiry() -> None:
     with decimal.localcontext(prec=30):
         assert zero_vol.charm == _BASE["dividend_yield"] * zero_vol.delta
         discount = decimal.Decimal("-0.025").exp()
-        assert zero_vol.rho == decimal.Decimal("0.5") * (
-            decimal.Decimal(200) * discount
-        )
+        # Combine strike and maturity before applying the rounded discount.
+        assert zero_vol.rho == decimal.Decimal(100) * discount
 
 
 def test_greeks_result_exposes_vanna_charm_fields() -> None:

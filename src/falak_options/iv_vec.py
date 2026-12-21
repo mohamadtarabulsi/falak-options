@@ -202,7 +202,13 @@ def _newton_pass(batch: _VecBatch, iv: np.ndarray, live: np.ndarray) -> None:
             break
         vega = batch.vega_at(idx, sigma[idx])
         resid = batch.price_at(idx, sigma[idx]) - batch.price[idx]
-        converged = (np.abs(resid) <= PRICE_TOL) & (vega > MIN_VEGA_ACCEPT)
+        # Require a small volatility correction even for a cheap option.
+        converged = (
+            (np.abs(resid) <= np.minimum(PRICE_TOL, vega * BISECTION_VOL_TOL))
+            & (vega > MIN_VEGA_ACCEPT)
+            & ((sigma[idx] > VOL_LOW) | (resid <= 0))
+            & ((sigma[idx] < VOL_HIGH) | (resid >= 0))
+        )
         if converged.any():
             done = idx[converged]
             iv[done] = sigma[done]
@@ -230,22 +236,24 @@ def _bisection_pass(batch: _VecBatch, iv: np.ndarray, live: np.ndarray) -> None:
     target = batch.price[fb_idx]
     f_lo = batch.price_at(fb_idx, lo) - target
     f_hi = batch.price_at(fb_idx, hi) - target
-    bracketed = f_lo * f_hi <= 0.0
+    # Prices increase with volatility. Multiplying residuals to check
+    # signs can underflow and move the bracket away from a tiny premium.
+    bracketed = (f_lo <= 0.0) & (f_hi >= 0.0)
     for _ in range(BISECTION_MAX_ITERS):
         mid = 0.5 * (lo + hi)
         f_mid = batch.price_at(fb_idx, mid) - target
-        go_left = f_lo * f_mid <= 0.0
+        # A narrow interval can still span several price ticks for a
+        # high-vega contract. Refine until both tolerances hold.
+        accept = (
+            bracketed & (hi - lo <= BISECTION_VOL_TOL) & (np.abs(f_mid) <= 1e-8)
+        )
+        iv[fb_idx[accept]] = mid[accept]
+        bracketed &= ~accept & (mid > lo) & (mid < hi)
+        if not bracketed.any():
+            break
+        go_left = f_mid >= 0.0
         hi = np.where(go_left, mid, hi)
         lo = np.where(go_left, lo, mid)
-        f_hi = np.where(go_left, f_mid, f_hi)
-        f_lo = np.where(go_left, f_lo, f_mid)
-        if np.all(hi - lo <= BISECTION_VOL_TOL):
-            break
-    root = 0.5 * (lo + hi)
-    accept = bracketed & (
-        np.abs(batch.price_at(fb_idx, root) - target) <= 1e-08
-    )
-    iv[fb_idx[accept]] = root[accept]
 
 
 def _valid_quotes(batch: _VecBatch) -> np.ndarray:
@@ -289,6 +297,8 @@ def solve_iv_vec(
     Scalars apply to every row. With only scalars the batch has one row.
     The solver uses float64 arithmetic and accepts absolute pricing errors
     up to 1e-12 for Newton steps and 1e-8 for bracketed bisection roots.
+    The Newton correction or bisection bracket must also be at most 1e-10
+    in annualized volatility. Prices rounded to a bound are unidentifiable.
 
     Args:
         spot: Current underlying prices.

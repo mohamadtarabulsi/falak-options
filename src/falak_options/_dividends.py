@@ -80,6 +80,7 @@ def shift(
     nodes: list[decimal.Decimal],
     values: list[decimal.Decimal],
     drop: decimal.Decimal,
+    at_zero: decimal.Decimal,
 ) -> list[decimal.Decimal]:
     """Evaluate holding values at the stock prices after a cash payment.
 
@@ -87,6 +88,7 @@ def shift(
         nodes: Ascending stock prices before the payment.
         values: Option values on the same grid after the payment.
         drop: Cash per share due on this step.
+        at_zero: Exact option value if the payment exhausts the stock.
 
     Returns:
         Nonnegative holding values interpolated on the shifted grid.
@@ -94,12 +96,13 @@ def shift(
     shifted = []
     for node in nodes:
         target = max(_ZERO, node - drop)
-        # Below the lowest node, extrapolate from the first two values.
-        high = max(1, bisect.bisect_left(nodes, target))
-        low = high - 1
-        weight = (target - nodes[low]) / (nodes[high] - nodes[low])
-        value = values[low] + weight * (values[high] - values[low])
-        shifted.append(max(_ZERO, value))
+        # Zero is absorbing. Extrapolating the first two positive nodes
+        # can invent a large early-exercise premium at this boundary.
+        high = bisect.bisect_left(nodes, target)
+        low_price = nodes[high - 1] if high else _ZERO
+        low_value = values[high - 1] if high else at_zero
+        weight = (target - low_price) / (nodes[high] - low_price)
+        shifted.append(low_value + weight * (values[high] - low_value))
     return shifted
 
 
@@ -151,4 +154,8 @@ def padding(
     intervals = width / (2 * up.ln())
     if intervals > MAX_PADDING:
         return None
-    return int(intervals.to_integral_value(decimal.ROUND_CEILING))
+    # The first down move lowers the post-payment spot slightly more than
+    # the same percentage move on the already reduced stock. Reserve one
+    # more interpolation cell to avoid a jump when the grid gains a node.
+    count = int(intervals.to_integral_value(decimal.ROUND_CEILING))
+    return min(MAX_PADDING, count + 1)

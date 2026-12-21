@@ -18,3 +18,4 @@ dist/
 local/
 *.csv
 !examples/quotes.csv
+!examples/market.csv

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "falak-options"
-version = "0.2.0"
+version = "0.3.0"
 description = "Price European and American options in Python with Decimal arithmetic, compute Greeks, and solve for implied volatility."
 keywords = [
     "quantitative-finance",

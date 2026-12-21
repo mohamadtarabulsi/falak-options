@@ -6,6 +6,9 @@
 
 import argparse
 from collections import abc
+import csv
+import dataclasses
+import io
 import os
 import pathlib
 import sys
@@ -29,6 +32,17 @@ def _write_output(path: pathlib.Path, output: str) -> None:
         os.link(pending, path)
 
 
+def _audit_output(prices: list[quote_csv.QuoteAudit]) -> str:
+    """Keep a stable header and leave unavailable measurements empty."""
+    stream = io.StringIO(newline="")
+    fields = [field.name for field in dataclasses.fields(quote_csv.QuoteAudit)]
+    writer = csv.writer(stream, lineterminator="\n")
+    writer.writerow(fields)
+    for price in prices:
+        writer.writerow(dataclasses.astuple(price))
+    return stream.getvalue()
+
+
 def main(argv: abc.Sequence[str] | None = None) -> None:
     """Price a CSV and write the result only after all contracts succeed.
 
@@ -48,6 +62,16 @@ def main(argv: abc.Sequence[str] | None = None) -> None:
         "--output",
         type=pathlib.Path,
         help="new CSV path (default: stdout)",
+    )
+    parser.add_argument(
+        "--audit",
+        action="store_true",
+        help="include quote_id when present, unrounded prices and diagnostics",
+    )
+    parser.add_argument(
+        "--market",
+        action="store_true",
+        help="include audit columns and compare each price with bid and ask",
     )
     defaults = config.GreeksSettings()
     parser.add_argument(
@@ -74,10 +98,17 @@ def main(argv: abc.Sequence[str] | None = None) -> None:
             crr_max_steps=args.max_steps,
             crr_price_tolerance=args.price_tolerance,
         )
-        prices = quote_csv.price_csv(args.quotes, settings=controls)
-        output = "line,price_per_unit\n" + "".join(
-            f"{price.line},{price.price_per_unit:.4f}\n" for price in prices
-        )
+        if args.audit or args.market:
+            output = _audit_output(
+                quote_csv.audit_csv(
+                    args.quotes, settings=controls, market=args.market
+                )
+            )
+        else:
+            prices = quote_csv.price_csv(args.quotes, settings=controls)
+            output = "line,price_per_unit\n" + "".join(
+                f"{price.line},{price.price_per_unit:.4f}\n" for price in prices
+            )
         if args.output is None:
             sys.stdout.write(output)
         else:

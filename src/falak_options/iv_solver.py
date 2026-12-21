@@ -14,13 +14,18 @@ def _check_european_bounds(
     price: decimal.Decimal,
 ) -> None:
     """Reject limiting prices before a flat vega can mimic convergence."""
-    time = inputs.time_to_expiry_years
-    stock = inputs.spot * (-inputs.dividend_yield * time).exp()
-    cash = inputs.strike * (-inputs.risk_free_rate * time).exp()
-    if inputs.right == black_scholes.OptionRight.CALL:
-        lower, upper = max(0, stock - cash), stock
-    else:
-        lower, upper = max(0, cash - stock), cash
+    # Match the pricer's final rounding. A one-ulp discrepancy can make
+    # its deterministic price look like a valid premium at the IV floor.
+    with decimal.localcontext() as context:
+        context.prec += black_scholes.PRICE_GUARD_DIGITS
+        time = inputs.time_to_expiry_years
+        stock = inputs.spot * (-inputs.dividend_yield * time).exp()
+        cash = inputs.strike * (-inputs.risk_free_rate * time).exp()
+        if inputs.right == black_scholes.OptionRight.CALL:
+            lower, upper = max(decimal.Decimal(0), stock - cash), stock
+        else:
+            lower, upper = max(decimal.Decimal(0), cash - stock), cash
+    lower, upper = +lower, +upper
     if not lower < price < upper:
         raise ValueError(
             f"market_price must be strictly between European bounds "
@@ -49,6 +54,9 @@ class IVSolver:
 
     Halley steps use both vega and vomma. If the proposed volatility leaves
     the search interval or vega becomes too small, Brent's method takes over.
+    A small price error alone is insufficient on a flat curve. The estimated
+    volatility correction or the remaining bracket must also be at most
+    1e-10 in annualized volatility.
     """
 
     _VEGA_COLLAPSE_EPSILON = decimal.Decimal("1e-12")
@@ -111,6 +119,8 @@ class IVSolver:
         if initial_volatility is not None:
             if not isinstance(initial_volatility, decimal.Decimal):
                 raise TypeError("initial_volatility must be Decimal")
+            if not initial_volatility.is_finite():
+                raise ValueError("initial_volatility must be finite")
             sigma = initial_volatility
         inputs = black_scholes.PricingInputs(
             spot,
@@ -157,7 +167,15 @@ class IVSolver:
                 dataclasses.replace(inputs, volatility=sigma)
             )
             error = price - market_price
-            if abs(error) <= controls.newton_tolerance:
+            if (sigma == controls.bisection_vol_low and error > 0) or (
+                sigma == controls.bisection_vol_high and error < 0
+            ):
+                break
+            # Near a price limit, an absolute tolerance can exceed the
+            # entire time value. Bound the Newton correction |error / vega|.
+            if abs(error) <= min(
+                controls.newton_tolerance, vega * self._BRACKET_SIGMA_TOL
+            ):
                 if vega > self._MIN_VEGA_ACCEPT:
                     return IVSolverResult(
                         sigma, "halley", iteration, abs(error), True
@@ -200,7 +218,12 @@ class IVSolver:
             controls.bisection_tolerance,
             self._BRACKET_SIGMA_TOL,
             controls.bisection_max_iterations,
-            self._MIN_VEGA_ACCEPT,
+            # Accept a wide bracket only if even the largest permitted
+            # residual implies a sufficiently small Newton correction.
+            max(
+                self._MIN_VEGA_ACCEPT,
+                controls.bisection_tolerance / self._BRACKET_SIGMA_TOL,
+            ),
         )
         best, count, converged = search.search(
             objective, controls.bisection_vol_low, controls.bisection_vol_high

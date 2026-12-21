@@ -14,6 +14,19 @@ limit or an empty check causes a nonzero exit. The first discrepancy includes
 the contract so it can be reproduced. No market data or random draws are
 needed.
 
+## Results for version 0.3.0
+
+The largest absolute differences on Python 3.11 with QuantLib 1.44.1
+were as follows. The last row compares two QuantLib grids.
+
+| Comparison | Contracts | Maximum absolute difference |
+| --- | ---: | ---: |
+| European price | 4,410 | 2.274e-13 |
+| European implied volatility | 1,268 | 9.5e-11 |
+| European price at recovered volatility | 1,268 | 5.802e-9 |
+| American price | 26 | 0.00809 |
+| American reference grid change | 26 | 0.0007398 |
+
 ## European prices and Greeks
 
 QuantLib's `blackFormula` prices a forward with discount factor
