@@ -331,7 +331,7 @@ See the [vector parity tests](../tests/test_iv_vec_parity.py) and
 ## Which input line produced each price?
 
 **Input.** A UTF-8 CSV with at least one contract and the
-[required columns](../README.md#price-your-own-csv). Extra columns may
+[required columns](pricing.md#price-your-own-csv). Extra columns may
 contain quoted line breaks.
 
 **Output.** Each contract's first physical line and `Decimal` price per unit,

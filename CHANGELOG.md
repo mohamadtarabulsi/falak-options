@@ -1,5 +1,13 @@
 # Release notes
 
+## Unreleased
+
+- Analyze European bid and ask quotes with `chain.analyze_chain` and the
+  optional `pandas` extra. Keep the input rows, including failed quotes,
+  alongside midpoint IV, Greeks and a reason for each failure.
+- Try the [option chain notebook](examples/chain.ipynb) and follow the
+  [CSV pricing guide](docs/pricing.md) to use your own quotes.
+
 ## 0.4.1
 
 ### Install from PyPI
