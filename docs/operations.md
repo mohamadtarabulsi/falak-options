@@ -64,3 +64,19 @@ For a regression, restore the last approved package and configuration in
 a clean environment. Reprice affected batches, reconcile the differences
 and obtain approval before resuming distribution. Never silently reuse
 stale prices. See [migration notes](../CHANGELOG.md).
+
+## Prepare a GitHub release
+
+Once the tag and its checks have been verified, create a draft release
+for the tag. In a separate commit on the default branch, update
+`.github/release.txt` with the tag and its full commit hash, separated
+by a space. The Release packages workflow verifies that the tag resolves
+to that commit in the history of the default branch. It builds the
+packages from the tag and tests the installed wheel using the tests
+shipped in the source archive.
+
+Only the attachment job can write to the repository. It checks the
+digests and uploads files to the draft without replacing existing assets.
+Review the checks, download the draft files and verify them before
+publishing. A manual workflow run from the default branch can retry
+the build for the recorded tag.
