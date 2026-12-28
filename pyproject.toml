@@ -36,7 +36,7 @@ Issues = "https://github.com/mohamadtarabulsi/falak-options/issues"
 pandas = ["pandas>=2.0,<4"]
 audit = ["build", "black", "coverage", "pylint>=4.0.9,<5", "setuptools>=77", "QuantLib==1.44.1"]
 vector = ["numpy>=1.24", "scipy>=1.11"]
-test = ["hypothesis>=6", "pytest>=8", "numpy>=1.24", "scipy>=1.11", "pandas>=2.0,<4"]
+test = ["hypothesis>=6.179.0", "pytest>=8", "numpy>=1.24", "scipy>=1.11", "pandas>=2.0,<4"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
